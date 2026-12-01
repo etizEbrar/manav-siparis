@@ -674,3 +674,16 @@ class DeployStartupTests(TestCase):
             remove_standard(p)
         call_command("ornek_subeleri_kur", stdout=StringIO())  # sunucu yeniden açıldı
         self.assertFalse(standard_products().exists())
+
+
+class CsrfFriendlyTests(Base):
+    def test_csrf_failure_is_turkish_and_cookies_have_own_names(self):
+        from django.conf import settings
+        self.assertEqual((settings.SESSION_COOKIE_NAME, settings.CSRF_COOKIE_NAME), ("manav_oturum", "manav_csrf"))
+        c = Client(enforce_csrf_checks=True)
+        c.get(reverse("giris"))
+        c.cookies["manav_csrf"] = "baska-bir-uygulamanin-cerezi-" + "x" * 3  # başka uygulama çerezin üzerine yazmış gibi
+        r = c.post(reverse("giris"), {"username": "fisekhane", "password": PASSWORD, "csrfmiddlewaretoken": "eski"})
+        self.assertEqual(r.status_code, 403)
+        self.assertContains(r, "Sayfanın süresi doldu", status_code=403)
+        self.assertNotContains(r, "CSRF", status_code=403)

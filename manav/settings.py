@@ -136,6 +136,12 @@ LOGIN_REDIRECT_URL = "yonlendir"
 LOGOUT_REDIRECT_URL = "giris"
 
 SESSION_COOKIE_AGE = 60 * 60 * 24 * 30  # Şube telefonlarında 30 gün oturum açık kalsın.
+# Kendine özel çerez adları: aynı bilgisayarda (localhost) çalışan başka bir uygulamanın
+# "csrftoken"/"sessionid" çerezleriyle karışıp "CSRF doğrulaması başarısız" hatası vermesin.
+SESSION_COOKIE_NAME = "manav_oturum"
+CSRF_COOKIE_NAME = "manav_csrf"
+# CSRF hatasında İngilizce teknik sayfa yerine Türkçe, sade bir sayfa.
+CSRF_FAILURE_VIEW = "siparis.errors.csrf_failure"
 
 if not DEBUG:
     SESSION_COOKIE_SECURE = True
