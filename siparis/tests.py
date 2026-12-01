@@ -687,3 +687,23 @@ class CsrfFriendlyTests(Base):
         self.assertEqual(r.status_code, 403)
         self.assertContains(r, "Sayfanın süresi doldu", status_code=403)
         self.assertNotContains(r, "CSRF", status_code=403)
+
+
+class DeleteCustomerTests(Base):
+    def test_admin_deletes_customer_with_orders(self):
+        self.submit(self.c_fis, {self.item(self.fis, "Patates"): "4"}, self.key(self.c_fis))
+        page = self.c_admin.get(reverse("yonetim_sube", args=[self.fis.pk]))
+        self.assertContains(page, "Müşteriyi sil")
+        self.assertContains(page, "1 siparişi de silinecek")
+        r = self.c_admin.post(reverse("yonetim_sube", args=[self.fis.pk]), {"action": "delete"})
+        self.assertRedirects(r, reverse("yonetim_subeler"))
+        self.assertFalse(Branch.objects.filter(name="Fişekhane").exists())
+        self.assertFalse(User.objects.filter(username="fisekhane").exists())
+        self.assertFalse(Order.objects.exists())
+        self.assertTrue(Branch.objects.filter(name="Nişantaşı Sushico").exists())  # diğerleri yerinde
+        self.assertEqual(self.c_fis.get(reverse("siparis_yeni")).status_code, 302)  # oturumu kapandı
+
+    def test_customer_cannot_delete(self):
+        r = self.c_sushi.post(reverse("yonetim_sube", args=[self.fis.pk]), {"action": "delete"})
+        self.assertEqual(r.status_code, 403)
+        self.assertTrue(Branch.objects.filter(pk=self.fis.pk).exists())

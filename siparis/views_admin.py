@@ -292,6 +292,14 @@ def branch_detail(request, pk):
             user.save(update_fields=["is_active"])
             messages.success(request, f"“{branch.name}” girişi kapatıldı. Açık oturumlar artık çalışmaz.")
             return redirect("yonetim_sube", pk=branch.pk)
+        elif action == "delete":
+            name, n = branch.name, branch.orders.count()
+            with transaction.atomic():
+                branch.orders.all().delete()   # sipariş satırları da silinir
+                branch.delete()                # müşteriye özel ürün satırları da silinir
+                user.delete()
+            messages.success(request, f"“{name}” silindi" + (f" ({n} siparişiyle birlikte)." if n else "."))
+            return redirect("yonetim_subeler")
     return render(
         request,
         "siparis/admin_branch_detail.html",
@@ -301,6 +309,7 @@ def branch_detail(request, pk):
             "recent": branch.orders.all()[:10],
             "unconfirmed": branch.unconfirmed_count(),
             "has_password": branch.user.has_usable_password(),
+            "order_count": branch.orders.count(),
         },
     )
 
