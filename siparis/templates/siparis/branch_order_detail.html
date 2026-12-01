@@ -1,0 +1,30 @@
+{% extends "siparis/base.html" %}
+{% load static manav %}
+{% block title %}Sipariş {{ order.number }}{% endblock %}
+{% block mainclass %}wrap narrow{% endblock %}
+{% block content %}
+<section class="card confirm" data-clear-draft="{% if just_sent %}{{ order.branch_id }}{% endif %}">
+  {% if just_sent %}
+    <div class="stamp" aria-hidden="true"><svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="23"/><path d="M15 27l7 7 15-16"/></svg></div>
+    <h1>{% if is_retry %}Bu sipariş zaten kaydedilmişti{% else %}Siparişiniz alındı{% endif %}</h1>
+    {% if is_retry %}<p>Tekrar gönderim yeni sipariş oluşturmadı. Kayıtlı sipariş aşağıdadır.</p>{% endif %}
+    {% if differs %}<div class="alert alert-warn"><p>Son gönderdiğiniz liste kayıtlı siparişten farklıydı. Kayıtlı olan aşağıdakidir. Değişiklik için yeni sipariş oluşturun ya da manavı arayın.</p></div>{% endif %}
+  {% else %}
+    <h1>Sipariş {{ order.number }}</h1>
+  {% endif %}
+  <dl class="facts">
+    <div><dt>Sipariş no</dt><dd class="big">{{ order.number }}</dd></div>
+    <div><dt>Teslim tarihi</dt><dd class="big">{{ order.delivery_date|date:"j F Y, l" }} <span class="pill">{{ order.delivery_date|gun_farki }}</span></dd></div>
+    <div><dt>Gönderilme</dt><dd>{{ order.created_at|date:"j F Y H:i" }}</dd></div>
+    <div><dt>Durum</dt><dd><span class="status status-{{ order.status }}">{{ order.get_status_display }}</span></dd></div>
+  </dl>
+  {% include "siparis/_order_lines.html" %}
+  {% if order.note %}<div class="note-box"><span class="muted">Not</span><p>{{ order.note|linebreaksbr }}</p></div>{% endif %}
+  {% if just_sent %}<p class="muted small">Bir şey eksik mi kaldı? Aynı gün için ek sipariş verebilirsiniz; manav ikisini birlikte hazırlar. Yanlışlık varsa manavı arayın.</p>{% endif %}
+  <div class="actions">
+    <a class="btn btn-primary" href="{% url 'siparis_yeni' %}">Yeni sipariş</a>
+    <a class="btn btn-ghost" href="{% url 'siparis_gecmis' %}">Siparişlerim</a>
+  </div>
+</section>
+{% endblock %}
+{% block scripts %}<script src="{% static 'siparis/order.js' %}?v={{ static_v }}"></script>{% endblock %}

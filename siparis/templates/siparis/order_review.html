@@ -1,0 +1,51 @@
+{% extends "siparis/base.html" %}
+{% load static manav %}
+{% block title %}Siparişi kontrol et · {{ branch.name }}{% endblock %}
+{% block bodyclass %}page-order{% endblock %}
+{% block content %}
+<form id="review-form" class="order-form" method="post" action="{% url 'siparis_yeni' %}" novalidate data-branch="{{ branch.pk }}">
+  {% csrf_token %}
+  <input type="hidden" name="idempotency_key" value="{{ res.key }}">
+  <input type="hidden" name="delivery_date" value="{{ res.delivery_raw }}">
+  <input type="hidden" name="note" value="{{ res.note }}">
+  {% if repeated_from %}<input type="hidden" name="repeated_from" value="{{ repeated_from.pk }}">{% endif %}
+  {% for item_id, raw in values.items %}{% if raw %}<input type="hidden" name="q_{{ item_id }}" value="{{ raw }}">{% endif %}{% endfor %}
+
+  <div class="order-head">
+    <p class="eyebrow">{{ branch.name|buyuk }}</p>
+    <h1>Siparişi kontrol edin</h1>
+  </div>
+
+  {% if warnings %}<div class="alert alert-warn" role="alert"><p><strong>Lütfen kontrol edin:</strong> bazı miktarlar çok yüksek görünüyor. Doğruysa gönderebilirsiniz; değilse “Düzenle”ye basın.</p></div>{% endif %}
+  <section class="card summary">
+    <div class="summary-date">
+      <span class="muted">Teslim tarihi</span>
+      <strong>{{ res.delivery_date|date:"j F Y, l" }}</strong>
+      <span class="pill">{{ res.delivery_date|gun_farki }}</span>
+    </div>
+    <table class="summary-table">
+      <caption class="sr-only">Seçilen ürünler</caption>
+      <thead><tr><th scope="col">Ürün</th><th scope="col" class="num">Miktar</th></tr></thead>
+      <tbody>
+      {% for item, qty in res.lines %}
+        <tr{% if warnings|get:item.pk %} class="warn-row"{% endif %}><td>{{ item.display_name }}{% if warnings|get:item.pk %}<p class="flag-note">{{ warnings|get:item.pk }}</p>{% endif %}</td><td class="num"><strong>{{ qty|miktar }}</strong> {{ item.unit_label }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <p class="muted small">{{ res.lines|length }} ürün</p>
+    {% if res.note %}<div class="note-box"><span class="muted">Not</span><p>{{ res.note|linebreaksbr }}</p></div>{% endif %}
+  </section>
+
+  <div id="gonder-hata" class="alert alert-error" role="alert" hidden>
+    <p><strong>Bağlantı sorunu.</strong> Siparişiniz kaydedilmiş olabilir. Endişelenmeyin: “Siparişi gönder”e tekrar basmak ikinci bir sipariş oluşturmaz.</p>
+  </div>
+
+  <div class="sticky-bar">
+    <div class="sticky-in two">
+      <button type="submit" name="step" value="edit" class="btn btn-ghost btn-lg" formnovalidate>Düzenle</button>
+      <button type="submit" name="step" value="submit" class="btn btn-primary btn-lg" id="gonder-btn">Siparişi gönder</button>
+    </div>
+  </div>
+</form>
+{% endblock %}
+{% block scripts %}<script src="{% static 'siparis/order.js' %}?v={{ static_v }}"></script>{% endblock %}

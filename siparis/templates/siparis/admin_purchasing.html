@@ -1,0 +1,43 @@
+{% extends "siparis/base.html" %}
+{% load manav %}
+{% block title %}Satın alma listesi · {{ date|date:"j F Y" }}{% endblock %}
+{% block bodyclass %}page-slip{% endblock %}
+{% block content %}
+<div class="slip-toolbar no-print">
+  <form method="get" class="inline-form">
+    <label class="field compact"><span>Teslim tarihi</span><input type="date" name="tarih" value="{{ date|date:'Y-m-d' }}" onchange="this.form.submit()"></label>
+    <a class="btn btn-ghost btn-sm" href="?tarih={{ today|date:'Y-m-d' }}">Bugün</a>
+    <a class="btn btn-ghost btn-sm" href="?tarih={{ tomorrow|date:'Y-m-d' }}">Yarın</a>
+    <noscript><button class="btn btn-sm" type="submit">Göster</button></noscript>
+  </form>
+  <div class="toolbar-actions">
+    <button type="button" class="btn btn-primary" onclick="window.print()">Listeyi yazdır</button>
+    <a class="btn" href="{% url 'yonetim_satin_alma_excel' %}?tarih={{ date|date:'Y-m-d' }}">Excel’e indir</a>
+    {% if orders %}<a class="btn" href="{% url 'yonetim_fisler_excel' %}?tarih={{ date|date:'Y-m-d' }}">Günün tüm fişleri (Excel)</a>{% endif %}
+  </div>
+</div>
+
+<article class="slip">
+  <header class="slip-head">
+    <h1 class="slip-branch">GÜNLÜK SATIN ALMA LİSTESİ</h1>
+    <dl class="slip-meta">
+      <div class="slip-delivery"><dt>Teslim tarihi</dt><dd>{{ date|date:"j F Y, l" }}</dd></div>
+      <div><dt>Sipariş</dt><dd>{{ orders|length }} sipariş · {% regroup orders by branch_name as by_branch %}{{ by_branch|length }} müşteri</dd></div>
+    </dl>
+  </header>
+  {% if rows %}
+  <table class="slip-table purchase">
+    <thead><tr><th class="c-no">#</th><th>Ürün</th><th class="num">Toplam</th><th>Birim</th><th>Müşterilere göre</th><th class="c-check">Alındı</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr><td class="c-no">{{ forloop.counter }}</td><td class="c-name">{{ r.product.name }}</td><td class="num c-qty">{{ r.total|miktar }}</td><td class="c-unit">{{ r.unit }}</td>
+        <td class="parts">{% for b, q, u in r.parts %}<span>{{ b }}: {{ q|miktar }} {{ u|birim }}</span>{% if not forloop.last %}<br>{% endif %}{% endfor %}</td><td class="c-check"><span class="box"></span></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="small muted">Gram ve kilogram aynı ürün için kg olarak toplanır. Adet, bağ gibi sayı birimleri ayrı satırlarda kalır. Aynı ürünü sipariş eden tüm müşterilerin miktarı tek satırda toplanır.</p>
+  {% else %}
+  <p class="empty-row">Bu teslim tarihi için sipariş yok.</p>
+  {% endif %}
+</article>
+{% endblock %}

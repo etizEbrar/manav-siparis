@@ -1,0 +1,6 @@
+{% extends "siparis/base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block mainclass %}wrap narrow{% endblock %}
+{% block content %}
+<section class="card empty"><h1>{{ title }}</h1><p>{{ message }}</p><a class="btn" href="{% url 'yonlendir' %}">Ana sayfaya dön</a></section>
+{% endblock %}

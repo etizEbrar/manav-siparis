@@ -1,0 +1,18 @@
+{% load manav %}{# Ekranda ve kâğıtta aynı görünen fiş: Excel dosyasıyla aynı düzen (80 mm fiş yazıcısı). #}
+<article class="fis" id="hazirlama-fisi" aria-label="Hazırlama fişi: {{ order.branch_name }}">
+  <table class="fis-tablo">
+    <thead>
+      <tr><th colspan="2" class="fis-ad">{{ order.branch_name|buyuk }}</th><th class="fis-isaret"></th></tr>
+      <tr><td colspan="2" class="fis-bilgi">Teslim: <strong>{{ order.delivery_date|date:"j F Y l" }}</strong> · No {{ order.number }}</td><td class="fis-isaret"></td></tr>
+    </thead>
+    <tbody>
+    {% for line in order.lines.all %}
+      <tr><td class="fis-urun">{{ line.product_name }}</td><td class="fis-miktar">{{ line.quantity|miktar }} {{ line.unit_label }}</td><td class="fis-isaret"></td></tr>
+    {% endfor %}
+    {% if order.note %}<tr><td colspan="3" class="fis-not">Not: {{ order.note|linebreaksbr }}</td></tr>{% endif %}
+      <tr class="fis-bos"><td></td><td></td><td></td></tr>
+      <tr class="fis-bos"><td></td><td></td><td></td></tr>
+      <tr class="fis-bos"><td></td><td></td><td></td></tr>
+    </tbody>
+  </table>
+</article>

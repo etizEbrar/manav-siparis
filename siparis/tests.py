@@ -1,0 +1,676 @@
+from datetime import timedelta
+from decimal import Decimal
+from io import BytesIO, StringIO
+import re
+
+from django.contrib.auth import get_user_model
+from django.core.management import call_command
+from django.test import Client, TestCase
+from django.urls import reverse
+from django.utils import timezone
+from openpyxl import load_workbook
+
+from .catalog import add_item, add_standard, map_item_to_product, standard_products
+from .models import Branch, CatalogItem, Order
+from .services import purchasing_rows
+from .musteri import create_customer
+from .units import QuantityError, format_quantity, normalize_name, parse_quantity
+
+User = get_user_model()
+PASSWORD = "Sebze-Sifresi-2026"
+
+
+class QuantityParsingTests(TestCase):
+    def test_turkish_decimals(self):
+        self.assertEqual(parse_quantity("1,5", "kg"), Decimal("1.5"))
+        self.assertEqual(parse_quantity("0,500", "kg"), Decimal("0.5"))
+        self.assertEqual(parse_quantity("1.5", "kg"), Decimal("1.5"))
+        self.assertEqual(parse_quantity(" 3 ", "adet"), Decimal("3"))
+        self.assertIsNone(parse_quantity("", "kg"))
+
+    def test_rejections(self):
+        for raw, unit in [("-1", "kg"), ("abc", "kg"), ("1,5", "adet"), ("1,2345", "kg"), ("1,,5", "kg"), ("1.000,5", "kg"), ("10000", "kg")]:
+            with self.assertRaises(QuantityError, msg=raw):
+                parse_quantity(raw, unit)
+
+    def test_format(self):
+        self.assertEqual(format_quantity(Decimal("1.500")), "1,5")
+        self.assertEqual(format_quantity(Decimal("4.000")), "4")
+        self.assertEqual(format_quantity(Decimal("1250")), "1.250")
+
+
+class Base(TestCase):
+    def setUp(self):
+        call_command("ornek_subeleri_kur", stdout=StringIO())
+        self.admin = User.objects.create_user("manav", password=PASSWORD, is_staff=True)
+        self.fis = create_customer({"name": "Fişekhane", "phone": "", "username": "fisekhane", "password": PASSWORD}, approved=True)
+        self.sushi = create_customer({"name": "Nişantaşı Sushico", "phone": "", "username": "nisantasi-sushico", "password": PASSWORD}, approved=True)
+        # Ortak listede olmayan, "adet" ile satılan müşteriye özel bir ürün (tam sayı kuralı için).
+        add_item(self.fis, "Salata", "adet")
+        self.c_fis, self.c_sushi, self.c_admin = Client(), Client(), Client()
+        self.assertTrue(self.c_fis.login(username="fisekhane", password=PASSWORD))
+        self.assertTrue(self.c_sushi.login(username="nisantasi-sushico", password=PASSWORD))
+        self.assertTrue(self.c_admin.login(username="manav", password=PASSWORD))
+        self.tomorrow = timezone.localdate() + timedelta(days=1)
+
+    def item(self, branch, name):
+        return next(i for i in branch.active_items() if normalize_name(i.display_name) == normalize_name(name))
+
+    def key(self, client):
+        html = client.get(reverse("siparis_yeni")).content.decode()
+        return re.search(r'name="idempotency_key" value="([0-9a-f]+)"', html).group(1)
+
+    def submit(self, client, quantities, key, date=None, step="submit", **extra):
+        data = {"idempotency_key": key, "delivery_date": (date or self.tomorrow).isoformat(), "step": step, "note": "", **extra}
+        for it, q in quantities.items():
+            data[f"q_{it.pk}"] = q
+        return client.post(reverse("siparis_yeni"), data)
+
+
+class SeedTests(TestCase):
+    def test_sample_list_only(self):
+        call_command("ornek_subeleri_kur", stdout=StringIO())
+        names = [p.name for p in standard_products()]
+        self.assertEqual(len(names), 50)
+        self.assertEqual(names[:2], ["Muz", "Elma"])
+        self.assertTrue(all(p.unit == "kg" for p in standard_products()))
+        self.assertFalse(Branch.objects.exists())  # müşteri listesi boş başlar
+        self.assertFalse(Order.objects.exists())
+        call_command("ornek_subeleri_kur", stdout=StringIO())  # tekrar çalıştırmak çoğaltmaz
+        self.assertEqual(standard_products().count(), 50)
+
+
+class StandardListTests(Base):
+    def test_add_remove_rename_reorder_reach_every_customer(self):
+        url = reverse("yonetim_urunler")
+        self.c_admin.post(url, {"action": "add", "lines": "Yer elması\nMaydanoz ; bağ", "unit": "kg"})
+        for b in (self.fis, self.sushi):
+            self.assertEqual(self.item(b, "Yer elması").unit, "kg")
+        # Maydanoz zaten listede: tekrar eklenmez
+        self.assertEqual(standard_products().filter(name="Maydanoz").count(), 1)
+        # Yeni müşteri tüm listeyi alır
+        self.c_admin.post(reverse("yonetim_subeler"), {"name": "Karaköy", "username": "karakoy", "password": PASSWORD})
+        karakoy = Branch.objects.get(name="Karaköy")
+        self.assertEqual(karakoy.active_items().count(), 51)
+        # Tablo kaydı: ad, birim, sıra, çıkarma
+        items = list(standard_products())
+        muz, elma = items[0], items[1]
+        data = {"action": "save"}
+        for i, p in enumerate(items, start=1):
+            data[f"pos_{p.pk}"] = str(i)
+            data[f"name_{p.pk}"] = p.name
+            data[f"unit_{p.pk}"] = p.unit
+        data[f"name_{muz.pk}"] = "Muz (yerli)"
+        data[f"unit_{elma.pk}"] = "adet"
+        data[f"pos_{elma.pk}"] = "99"
+        data[f"remove_{items[2].pk}"] = "on"
+        self.c_admin.post(url, data)
+        for b in (self.fis, self.sushi, karakoy):
+            names = [i.display_name for i in b.active_items() if i.product.in_standard_list]
+            self.assertEqual(names[0], "Muz (yerli)")
+            self.assertEqual(names[-1], "Elma")
+            self.assertNotIn("Armut", names)
+            self.assertEqual(self.item(b, "Elma").unit, "adet")
+        self.assertEqual(self.item(self.fis, "Salata").unit, "adet")  # müşteriye özel ürün kalır
+
+    def test_removing_products_keeps_old_orders(self):
+        patates = self.item(self.fis, "Patates")
+        self.submit(self.c_fis, {patates: "4"}, self.key(self.c_fis))
+        order = Order.objects.get()
+        data = {"action": "save"}
+        for i, p in enumerate(standard_products(), start=1):
+            data[f"pos_{p.pk}"] = str(i)
+            data[f"name_{p.pk}"] = p.name
+            data[f"unit_{p.pk}"] = p.unit
+            data[f"remove_{p.pk}"] = "on"  # "Tümü" kutusu hepsini işaretler
+        self.c_admin.post(reverse("yonetim_urunler"), data)
+        self.assertFalse(standard_products().exists())
+        self.assertEqual([i.display_name for i in self.sushi.active_items()], [])
+        self.c_admin.post(reverse("yonetim_urunler"), {"action": "add", "lines": "Patates\nMaydanoz ; bağ", "unit": "kg"})
+        self.assertEqual([i.display_name for i in self.sushi.active_items()], ["Patates", "Maydanoz"])
+        self.assertEqual(order.lines.get().product_name, "Patates")
+        self.assertEqual(order.lines.get().quantity, Decimal("4"))
+        self.assertNotContains(self.c_admin.get(reverse("yonetim_urunler")), "Listeyi tamamen değiştir")
+
+    def test_kg_fields_open_number_keyboard(self):
+        html = self.c_fis.get(reverse("siparis_yeni")).content.decode()
+        self.assertEqual(html.count('inputmode="decimal"'), 50)
+        self.assertEqual(html.count('inputmode="numeric"'), 1)  # Salata (adet)
+
+
+class Scenario1BranchOrderAppearsOnDashboard(Base):
+    def test_branch_order_shows_branch_name_on_dashboard(self):
+        key = self.key(self.c_fis)
+        patates = self.item(self.fis, "PATATES")
+        limon = self.item(self.fis, "LİMON")
+        r = self.submit(self.c_fis, {patates: "4", limon: "1,5"}, key, step="review")
+        self.assertContains(r, "Siparişi kontrol edin")
+        self.assertContains(r, "1,5")
+        r = self.submit(self.c_fis, {patates: "4", limon: "1,5"}, key, branch="Nişantaşı Sushico")
+        order = Order.objects.get()
+        self.assertRedirects(r, reverse("siparis_detay", args=[order.pk]) + "?gonderildi=1")
+        self.assertEqual(order.branch, self.fis)
+        self.assertEqual(order.branch_name, "Fişekhane")
+        rows = self.c_admin.get(reverse("yonetim_satirlar")).content.decode()
+        self.assertIn("Fişekhane", rows)
+        self.assertIn(order.number, rows)
+
+    def test_validation_messages_and_values_preserved(self):
+        key = self.key(self.c_fis)
+        salata = self.item(self.fis, "SALATA")
+        patates = self.item(self.fis, "PATATES")
+        r = self.submit(self.c_fis, {salata: "1,5", patates: "-2"}, key, step="review")
+        self.assertEqual(r.status_code, 400)
+        self.assertContains(r, "“adet” için tam sayı girin.", status_code=400)
+        self.assertContains(r, "Miktar negatif olamaz.", status_code=400)
+        self.assertContains(r, 'value="1,5"', status_code=400)
+        r = self.submit(self.c_fis, {}, key, step="review")
+        self.assertContains(r, "En az bir ürün için miktar girin.", status_code=400)
+        r = self.c_fis.post(reverse("siparis_yeni"), {"idempotency_key": key, "step": "review", f"q_{patates.pk}": "2"})
+        self.assertContains(r, "Teslim tarihini seçin.", status_code=400)
+        r = self.submit(self.c_fis, {patates: "2"}, key, date=timezone.localdate() - timedelta(days=1), step="review")
+        self.assertContains(r, "geçmiş bir gün olamaz", status_code=400)
+        self.assertFalse(Order.objects.exists())
+
+    def test_zero_rows_omitted(self):
+        key = self.key(self.c_fis)
+        self.submit(self.c_fis, {self.item(self.fis, "PATATES"): "4", self.item(self.fis, "MUZ"): "0"}, key)
+        self.assertEqual([l.product_name for l in Order.objects.get().lines.all()], ["Patates"])
+
+
+class Scenario2Isolation(Base):
+    def setUp(self):
+        super().setUp()
+        self.submit(self.c_fis, {self.item(self.fis, "PATATES"): "4"}, self.key(self.c_fis))
+        self.order = Order.objects.get()
+
+    def test_other_branch_cannot_view_order(self):
+        self.assertEqual(self.c_fis.get(reverse("siparis_detay", args=[self.order.pk])).status_code, 200)
+        self.assertEqual(self.c_sushi.get(reverse("siparis_detay", args=[self.order.pk])).status_code, 404)
+        self.assertNotContains(self.c_sushi.get(reverse("siparis_gecmis")), self.order.number)
+
+    def test_branch_cannot_open_admin_pages(self):
+        for name in ["yonetim_panel", "yonetim_satirlar", "yonetim_satin_alma"]:
+            self.assertEqual(self.c_sushi.get(reverse(name)).status_code, 403)
+        self.assertEqual(self.c_sushi.get(reverse("yonetim_siparis", args=[self.order.pk])).status_code, 403)
+        self.assertEqual(self.c_sushi.get(reverse("yonetim_siparis_excel", args=[self.order.pk])).status_code, 403)
+
+    def test_other_branch_cannot_repeat_order(self):
+        r = self.c_sushi.get(reverse("siparis_tekrarla"))
+        self.assertRedirects(r, reverse("siparis_yeni"))
+        # Başka şubenin siparişini kaynak göstermek de işe yaramaz.
+        key = self.key(self.c_sushi)
+        self.submit(self.c_sushi, {self.item(self.sushi, "PATATES"): "3"}, key, repeated_from=str(self.order.pk))
+        o = Order.objects.get(branch=self.sushi)
+        self.assertIsNone(o.repeated_from)
+
+    def test_cannot_submit_under_other_identity(self):
+        fis_patates = self.item(self.fis, "PATATES")
+        sushi_patates = self.item(self.sushi, "PATATES")
+        # Sushico, Fişekhane'nin anahtarını, ürün kimliğini ve adını göndersin.
+        r = self.c_sushi.post(
+            reverse("siparis_yeni"),
+            {
+                "idempotency_key": self.order.idempotency_key,
+                "delivery_date": self.tomorrow.isoformat(),
+                "step": "submit",
+                "branch": str(self.fis.pk),
+                "branch_name": "Fişekhane",
+                f"q_{fis_patates.pk}": "99",
+                f"q_{sushi_patates.pk}": "3",
+            },
+        )
+        new = Order.objects.get(branch=self.sushi)
+        self.assertRedirects(r, reverse("siparis_detay", args=[new.pk]) + "?gonderildi=1")
+        self.assertEqual(new.branch_name, "Nişantaşı Sushico")
+        self.assertEqual([(l.product_name, l.quantity) for l in new.lines.all()], [("Patates", Decimal("3.000"))])
+        self.assertEqual(Order.objects.filter(branch=self.fis).count(), 1)
+        self.assertEqual(self.order.lines.get().quantity, Decimal("4"))
+
+    def test_foreign_items_only_is_rejected(self):
+        r = self.submit(self.c_sushi, {self.item(self.fis, "MUZ"): "2"}, self.key(self.c_sushi))
+        self.assertEqual(r.status_code, 400)
+        self.assertFalse(Order.objects.filter(branch=self.sushi).exists())
+
+    def test_deactivated_branch_loses_access(self):
+        self.c_admin.post(reverse("yonetim_sube", args=[self.fis.pk]), {"action": "deactivate"})
+        r = self.c_fis.get(reverse("siparis_yeni"))
+        self.assertEqual(r.status_code, 302)
+        self.assertFalse(Client().login(username="fisekhane", password=PASSWORD))
+
+    def test_password_reset_by_admin(self):
+        r = self.c_admin.post(reverse("yonetim_sube", args=[self.fis.pk]), {"action": "password", "password": "Yeni-Sifre-77", "password2": "Yeni-Sifre-77"})
+        self.assertEqual(r.status_code, 302)
+        self.assertEqual(self.c_fis.get(reverse("siparis_yeni")).status_code, 302)  # eski oturum kapandı
+        self.assertTrue(Client().login(username="fisekhane", password="Yeni-Sifre-77"))
+
+
+class Scenario3Idempotency(Base):
+    def test_retry_returns_same_order(self):
+        key = self.key(self.c_fis)
+        q = {self.item(self.fis, "PATATES"): "4"}
+        r1 = self.submit(self.c_fis, q, key)
+        r2 = self.submit(self.c_fis, q, key)
+        r3 = self.c_fis.post(
+            reverse("siparis_yeni"),
+            {"idempotency_key": key, "delivery_date": self.tomorrow.isoformat(), "step": "submit", f"q_{self.item(self.fis, 'PATATES').pk}": "4"},
+            HTTP_ACCEPT="application/json",
+        )
+        self.assertEqual(Order.objects.count(), 1)
+        order = Order.objects.get()
+        self.assertEqual(r1["Location"], reverse("siparis_detay", args=[order.pk]) + "?gonderildi=1")
+        self.assertEqual(r2["Location"], reverse("siparis_detay", args=[order.pk]) + "?tekrar=1")
+        self.assertEqual(r3.json()["number"], order.number)
+        self.assertFalse(r3.json()["created"])
+        self.assertContains(self.c_fis.get(r2["Location"]), "zaten kaydedilmişti")
+
+    def test_repeat_creates_new_editable_draft(self):
+        patates, kabak, salata = (self.item(self.fis, n) for n in ("PATATES", "KABAK", "SALATA"))
+        self.submit(self.c_fis, {patates: "4", kabak: "1,5", salata: "10"}, self.key(self.c_fis), note="Eski not")
+        first = Order.objects.get()
+        # Katalog değişsin: SALATA kaldırılsın, KABAK birimi adet olsun.
+        salata.is_active = False
+        salata.save()
+        kabak.unit = "adet"
+        kabak.save()
+        r = self.c_fis.get(reverse("siparis_tekrarla"))
+        html = r.content.decode()
+        self.assertEqual(Order.objects.count(), 1)  # taslak, sipariş değil
+        self.assertIn(f'name="q_{patates.pk}" value="4"', html)
+        self.assertIn(f'name="q_{kabak.pk}" value=""', html)
+        self.assertIn("Birim değişti", html)
+        self.assertIn("Artık listenizde olmayan ürünler", html)
+        self.assertIn("Salata", html)
+        self.assertIn('name="delivery_date" value=""', html)
+        new_key = re.search(r'name="idempotency_key" value="([0-9a-f]+)"', html).group(1)
+        self.assertNotEqual(new_key, first.idempotency_key)
+        self.submit(self.c_fis, {patates: "4", kabak: "3"}, new_key, repeated_from=str(first.pk))
+        self.assertEqual(Order.objects.count(), 2)
+        second = Order.objects.exclude(pk=first.pk).get()
+        self.assertEqual(second.repeated_from, first)
+        self.assertNotEqual(second.pk, first.pk)
+
+
+class Scenario4Aggregation(Base):
+    def test_grams_and_kilograms_sum_and_count_units_stay_separate(self):
+        fis_muz = self.item(self.fis, "MUZ")
+        sushi_muz = self.item(self.sushi, "MUZ")
+        fis_muz.unit = "g"  # bu müşteri muzu gram ile istiyor
+        fis_muz.save()
+        self.assertEqual(fis_muz.product_id, sushi_muz.product_id)  # ortak listeden: aynı ürün
+
+        # Aynı ürün başka şubede "adet" ile de istensin: ayrı satır kalmalı.
+        adet_item = add_item(self.fis, "MUZ (adet)", "adet", product=sushi_muz.product)
+
+        self.submit(self.c_sushi, {sushi_muz: "0,500"}, self.key(self.c_sushi))
+        self.submit(self.c_fis, {fis_muz: "500", adet_item: "6"}, self.key(self.c_fis))
+        # Başka bir teslim gününe ait sipariş toplama girmemeli.
+        self.submit(self.c_sushi, {sushi_muz: "7"}, self.key(self.c_sushi), date=self.tomorrow + timedelta(days=1))
+
+        rows = purchasing_rows(self.tomorrow)
+        muz = [r for r in rows if r.product.pk == sushi_muz.product_id]
+        by_unit = {r.unit_code: r.total for r in muz}
+        self.assertEqual(by_unit, {"kg": Decimal("1.000"), "adet": Decimal("6")})
+        self.assertIsInstance(by_unit["kg"], Decimal)
+
+        html = self.c_admin.get(reverse("yonetim_satin_alma") + f"?tarih={self.tomorrow.isoformat()}").content.decode()
+        self.assertIn("Fişekhane: 500 g", html)
+        self.assertIn("Nişantaşı Sushico: 0,5 kg", html)
+        # Şube fişleri kendi miktarını korur.
+        fis_order = Order.objects.get(branch=self.fis)
+        self.assertEqual(sorted((l.quantity, l.unit) for l in fis_order.lines.all()), [(Decimal("6.000"), "adet"), (Decimal("500.000"), "g")])
+
+    def test_shared_list_aggregates_across_customers(self):
+        fis_p, sushi_p = self.item(self.fis, "Patates"), self.item(self.sushi, "Patates")
+        self.submit(self.c_fis, {fis_p: "4"}, self.key(self.c_fis))
+        self.submit(self.c_sushi, {sushi_p: "3"}, self.key(self.c_sushi))
+        rows = [r for r in purchasing_rows(self.tomorrow) if r.product.name == "Patates"]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0].total, Decimal("7"))
+
+    def test_custom_item_mapped_to_shared_product(self):
+        ozel = add_item(self.fis, "PATATES (iri)", "kg")
+        self.submit(self.c_fis, {ozel: "2"}, self.key(self.c_fis))
+        self.submit(self.c_sushi, {self.item(self.sushi, "Patates"): "3"}, self.key(self.c_sushi))
+        map_item_to_product(ozel, self.item(self.sushi, "Patates").product)
+        rows = [r for r in purchasing_rows(self.tomorrow) if r.product.name == "Patates"]
+        self.assertEqual(rows[0].total, Decimal("5"))
+
+
+class Scenario5Snapshots(Base):
+    def test_catalog_changes_do_not_alter_existing_order_slip_or_excel(self):
+        patates = self.item(self.fis, "PATATES")
+        self.submit(self.c_fis, {patates: "4"}, self.key(self.c_fis), note="Kapıya bırakın")
+        order = Order.objects.get()
+        slip_before = self.c_admin.get(reverse("yonetim_siparis", args=[order.pk])).content.decode()
+        xlsx_before = self._xlsx_values(order)
+
+        # Katalog ve şube değişiklikleri (yönetici ekranından).
+        data = {"action": "save"}
+        for i, it in enumerate(self.fis.active_items(), start=1):
+            data[f"pos_{it.pk}"] = str(i)
+            data[f"name_{it.pk}"] = "PATATES (TAZE)" if it.pk == patates.pk else it.display_name
+            data[f"unit_{it.pk}"] = "adet" if it.pk == patates.pk else it.unit
+            data[f"confirm_{it.pk}"] = "on"
+            data[f"product_{it.pk}"] = str(it.product_id)
+        self.c_admin.post(reverse("yonetim_katalog", args=[self.fis.pk]), data)
+        patates.refresh_from_db()
+        self.assertEqual((patates.display_name, patates.unit), ("PATATES (TAZE)", "adet"))
+        self.c_admin.post(reverse("yonetim_sube", args=[self.fis.pk]), {"action": "rename", "name": "Fişekhane Yeni"})
+        self.c_admin.post(reverse("yonetim_katalog", args=[self.fis.pk]), {**data, f"remove_{patates.pk}": "on"})
+
+        slip_after = self.c_admin.get(reverse("yonetim_siparis", args=[order.pk])).content.decode()
+        slip = lambda s: re.search(r'<article class="fis".*?</article>', s, re.S).group(0)
+        self.assertEqual(slip(slip_before), slip(slip_after))
+        self.assertIn("FİŞEKHANE", slip_after)
+        self.assertIn('<td class="fis-urun">Patates</td>', slip_after)
+        self.assertEqual(xlsx_before, self._xlsx_values(order))
+        self.assertContains(self.c_fis.get(reverse("siparis_detay", args=[order.pk])), "Kapıya bırakın")
+
+    def _xlsx_values(self, order):
+        r = self.c_admin.get(reverse("yonetim_siparis_excel", args=[order.pk]))
+        ws = load_workbook(BytesIO(r.content)).active
+        return [tuple(c.value for c in row) for row in ws.iter_rows()]
+
+
+class Scenario6ExcelAndPrint(Base):
+    def test_xlsx_numeric_quantities(self):
+        items = {self.item(self.fis, "LİMON"): "1,5", self.item(self.fis, "PATATES"): "4", self.item(self.fis, "MUZ"): "0,500"}
+        self.submit(self.c_fis, items, self.key(self.c_fis), note="Not satırı")
+        order = Order.objects.get()
+        r = self.c_admin.get(reverse("yonetim_siparis_excel", args=[order.pk]))
+        self.assertEqual(r["Content-Type"], "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        self.assertIn(".xlsx", r["Content-Disposition"])
+        ws = load_workbook(BytesIO(r.content)).active
+        self.assertEqual(ws["A1"].value, "FİŞEKHANE")
+        rows = {row[0].value: row for row in ws.iter_rows() if isinstance(row[1].value, (int, float))}
+        self.assertEqual(rows["Limon"][1].value, 1.5)
+        self.assertEqual(rows["Patates"][1].value, 4)
+        self.assertEqual(rows["Muz"][1].value, 0.5)
+        self.assertEqual(rows["Limon"][1].number_format, '0.0" kg"')
+        for row in rows.values():
+            self.assertEqual(row[1].data_type, "n")
+            self.assertIsNone(row[2].value)  # boş işaretleme sütunu
+        self.assertTrue(any("Not satırı" in str(c.value) for row in ws.iter_rows() for c in row if c.value))
+        # Günün tüm fişleri: her şube ayrı blok, aralarında sayfa sonu
+        self.submit(self.c_sushi, {self.item(self.sushi, "PATATES"): "3"}, self.key(self.c_sushi))
+        r = self.c_admin.get(reverse("yonetim_fisler_excel") + f"?tarih={self.tomorrow.isoformat()}")
+        ws = load_workbook(BytesIO(r.content)).active
+        titles = [c.value for c in ws["A"] if c.value in ("FİŞEKHANE", "NİŞANTAŞI SUSHİCO")]
+        self.assertEqual(titles, ["FİŞEKHANE", "NİŞANTAŞI SUSHİCO"])
+        self.assertEqual(len(ws.row_breaks.brk), 1)
+        r = self.c_admin.get(reverse("yonetim_satin_alma_excel") + f"?tarih={self.tomorrow.isoformat()}")
+        ws = load_workbook(BytesIO(r.content)).active
+        self.assertTrue(any(row[2].data_type == "n" and row[2].value == 1.5 for row in ws.iter_rows(min_row=5)))
+
+    def test_status_change_and_filters(self):
+        self.submit(self.c_fis, {self.item(self.fis, "PATATES"): "4"}, self.key(self.c_fis))
+        self.submit(self.c_sushi, {self.item(self.sushi, "PATATES"): "3"}, self.key(self.c_sushi))
+        o = Order.objects.get(branch=self.fis)
+        self.c_admin.post(reverse("yonetim_siparis_durum", args=[o.pk]), {"status": "hazirlaniyor"})
+        o.refresh_from_db()
+        self.assertEqual(o.get_status_display(), "Hazırlanıyor")
+        rows = self.c_admin.get(reverse("yonetim_satirlar") + "?durum=yeni").content.decode()
+        self.assertIn("Nişantaşı Sushico", rows)
+        self.assertNotIn(">Fişekhane<", rows)
+        rows = self.c_admin.get(reverse("yonetim_satirlar") + f"?sube={self.fis.pk}").content.decode()
+        self.assertNotIn("Nişantaşı Sushico", rows)
+        rows = self.c_admin.get(reverse("yonetim_satirlar") + f"?tarih={(self.tomorrow + timedelta(days=3)).isoformat()}").content.decode()
+        self.assertIn("sipariş yok", rows)
+
+
+class AdminCatalogTests(Base):
+    def test_add_rename_reorder_remove(self):
+        url = reverse("yonetim_katalog", args=[self.fis.pk])
+        self.c_admin.post(url, {"action": "add", "bulk": "BEBEK ROKA ; bağ\nBEBEK HAVUÇ", "default_unit": "adet"})
+        names = [(i.display_name, i.unit) for i in self.fis.active_items()]
+        self.assertEqual(names[-2:], [("BEBEK ROKA", "bag"), ("BEBEK HAVUÇ", "adet")])
+        havuc = self.item(self.fis, "BEBEK HAVUÇ")
+        self.c_admin.post(url, {"action": "move", "item": havuc.pk, "dir": "up"})
+        self.assertEqual([i.display_name for i in self.fis.active_items()][-2:], ["BEBEK HAVUÇ", "BEBEK ROKA"])
+        r = self.c_admin.post(url, {"action": "add", "bulk": "X ; litre"})
+        self.assertContains(r, "tanınmayan birim")
+
+    def test_create_branch(self):
+        r = self.c_admin.post(reverse("yonetim_subeler"), {"name": "Karaköy", "username": "karakoy", "password": "Kisa"})
+        self.assertContains(r, "çok kısa")
+        r = self.c_admin.post(reverse("yonetim_subeler"), {"name": "Karaköy", "phone": "0532 111 22 33", "username": "Karaköy", "password": PASSWORD})
+        b = Branch.objects.get(name="Karaköy")
+        self.assertEqual((b.user.username, b.phone), ("karakoy", "05321112233"))
+        self.assertRedirects(r, reverse("yonetim_subeler"))
+        self.assertEqual(b.active_items().count(), 50)
+        self.assertTrue(Client().login(username="karakoy", password=PASSWORD))
+
+
+class SecurityTests(Base):
+    def setUp(self):
+        super().setUp()
+        from django.core.cache import cache
+        cache.clear()
+        self.submit(self.c_fis, {self.item(self.fis, "Patates"): "4"}, self.key(self.c_fis),
+                    note='<script>alert(1)</script> =HYPERLINK("http://kotu.example","x")')
+        self.order = Order.objects.get()
+
+    def _all_urls(self):
+        d = self.tomorrow.isoformat()
+        b, o = self.fis.pk, self.order.pk
+        customer = ["/siparis/", "/siparis/tekrarla/", "/siparis/gecmis/", f"/siparis/{o}/"]
+        admin = ["/yonetim/", "/yonetim/siparis-satirlari/", f"/yonetim/siparis/{o}/", f"/yonetim/siparis/{o}/excel/",
+                 f"/yonetim/satin-alma/?tarih={d}", f"/yonetim/satin-alma/excel/?tarih={d}", f"/yonetim/fisler/excel/?tarih={d}",
+                 "/yonetim/subeler/", f"/yonetim/subeler/{b}/", f"/yonetim/subeler/{b}/katalog/", "/yonetim/urunler/"]
+        return customer, admin
+
+    def test_every_page_requires_the_right_login(self):
+        customer, admin = self._all_urls()
+        anon = Client()
+        for url in customer + admin:
+            r = anon.get(url)
+            self.assertEqual(r.status_code, 302, url)
+            self.assertIn("/giris/", r["Location"], url)
+        for url in admin:
+            self.assertEqual(self.c_sushi.get(url).status_code, 403, url)
+        for url in customer:
+            self.assertEqual(self.c_admin.get(url).status_code, 403, url)
+        # Müşteri durum değiştiremez, liste düzenleyemez, müşteri ekleyemez
+        self.assertEqual(self.c_fis.post(f"/yonetim/siparis/{self.order.pk}/durum/", {"status": "teslim"}).status_code, 403)
+        self.assertEqual(self.c_fis.post("/yonetim/urunler/", {"action": "replace", "lines": "x"}).status_code, 403)
+        self.assertEqual(self.c_fis.post("/yonetim/subeler/", {"name": "x"}).status_code, 403)
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.status, "yeni")
+
+    def test_login_lockout_after_repeated_failures(self):
+        c = Client()
+        for _ in range(5):
+            r = c.post("/giris/", {"username": "fisekhane", "password": "yanlis-sifre"})
+            self.assertEqual(r.status_code, 200)
+        r = c.post("/giris/", {"username": "fisekhane", "password": PASSWORD})  # doğru şifre bile kilitli
+        self.assertEqual(r.status_code, 429)
+        self.assertContains(r, "Çok fazla hatalı deneme", status_code=429)
+        self.assertNotIn("_auth_user_id", c.session)
+        # Başka bir restoran etkilenmez
+        r = c.post("/giris/", {"username": "nisantasi-sushico", "password": PASSWORD})
+        self.assertEqual(r.status_code, 302)
+
+    def test_csrf_protection_on_order_submit(self):
+        c = Client(enforce_csrf_checks=True)
+        c.force_login(self.fis.user)
+        r = c.post("/siparis/", {"idempotency_key": "a" * 32, "delivery_date": self.tomorrow.isoformat(), "step": "submit",
+                                 f"q_{self.item(self.fis, 'Patates').pk}": "1"})
+        self.assertEqual(r.status_code, 403)
+        self.assertEqual(Order.objects.count(), 1)
+
+    def test_customer_text_is_escaped_in_pages(self):
+        for html in (self.c_admin.get(f"/yonetim/siparis/{self.order.pk}/").content.decode(),
+                     self.c_fis.get(f"/siparis/{self.order.pk}/").content.decode()):
+            self.assertNotIn("<script>alert(1)</script>", html)
+            self.assertIn("&lt;script&gt;", html)
+
+    def test_excel_never_turns_text_into_formulas(self):
+        add_standard([("=1+1", "kg")])
+        item = self.item(self.fis, "=1+1")
+        self.submit(self.c_fis, {item: "2"}, self.key(self.c_fis))
+        order = Order.objects.latest("id")
+        for url in (f"/yonetim/siparis/{order.pk}/excel/", f"/yonetim/fisler/excel/?tarih={self.tomorrow.isoformat()}",
+                    f"/yonetim/satin-alma/excel/?tarih={self.tomorrow.isoformat()}"):
+            ws = load_workbook(BytesIO(self.c_admin.get(url).content)).active
+            types = {c.data_type for row in ws.iter_rows() for c in row if c.value is not None}
+            self.assertNotIn("f", types, url)
+
+    def test_removed_item_is_not_silently_dropped(self):
+        muz = self.item(self.fis, "Muz")
+        patates = self.item(self.fis, "Patates")
+        key = self.key(self.c_fis)
+        muz.is_active = False
+        muz.save()  # müşteri formu açıkken manav muzu listeden çıkardı
+        r = self.submit(self.c_fis, {muz: "2", patates: "1"}, key)
+        self.assertContains(r, "Siz sipariş verirken ürün listesi değişti", status_code=400)
+        self.assertContains(r, "Muz", status_code=400)
+        self.assertEqual(Order.objects.count(), 1)
+
+    def test_big_kg_quantity_warns_but_allows(self):
+        key = self.key(self.c_fis)
+        muz = self.item(self.fis, "Muz")
+        r = self.submit(self.c_fis, {muz: "500"}, key, step="review")
+        self.assertContains(r, "500 kg doğru mu? Gram demek istediyseniz 0,5 yazın.")
+        r = self.submit(self.c_fis, {muz: "500"}, key)
+        self.assertEqual(r.status_code, 302)
+
+
+class PrintLayoutTests(Base):
+    def test_slip_prints_at_80mm_and_sizes_page_to_content(self):
+        from pathlib import Path
+        self.submit(self.c_fis, {self.item(self.fis, "Patates"): "4"}, self.key(self.c_fis))
+        html = self.c_admin.get(reverse("yonetim_siparis", args=[Order.objects.get().pk])).content.decode()
+        self.assertIn("/static/siparis/fis.js?v=", html)
+        self.assertIn('class="fis-tablo"', html)
+        self.assertIn("Hazırlama fişini yazdır", html)
+        static = Path(__file__).resolve().parent / "static" / "siparis"
+        js = (static / "fis.js").read_text()
+        self.assertIn('addEventListener("beforeprint"', js)
+        self.assertIn('"@page { size: 80mm "', js)
+        css = (static / "app.css").read_text()
+        self.assertIn(".fis { width: 74mm;", css)
+        self.assertIn("calc(100% - 1px)", css)  # sağ çizgi kâğıttan taşmasın
+        self.assertNotIn("80mm auto", css + html)  # geçersiz CSS; tarayıcı yok sayıyordu
+
+    def test_order_form_uses_number_keyboards(self):
+        html = self.c_fis.get(reverse("siparis_yeni")).content.decode()
+        # type="text" + inputmode: iOS/Android sayı klavyesi açar ve virgül yazılabilir
+        # (type="number" bazı telefonlarda virgülü kabul etmez).
+        self.assertNotIn('type="number"', html)
+        self.assertRegex(html, r'inputmode="decimal"[^>]*data-unit="kg"')
+        self.assertIn('type="date"', html)
+
+
+class SignupTests(Base):
+    def setUp(self):
+        super().setUp()
+        from django.core.cache import cache
+        cache.clear()
+
+    def signup(self, client=None, **over):
+        data = {"name": "Karaköy Lokantası", "phone": "0532 123 45 67", "username": "Karaköy", "password": "Lahana-2026"}
+        data.update(over)
+        return (client or Client()).post(reverse("kayit"), data)
+
+    def test_signup_waits_for_approval_then_orders(self):
+        r = self.signup()
+        self.assertContains(r, "Kaydınız alındı")
+        self.assertContains(r, "karakoy")  # Türkçe harfler ve büyük harf sadeleşti
+        b = Branch.objects.get(name="Karaköy Lokantası")
+        self.assertTrue(b.awaiting_approval)
+        self.assertEqual(b.phone, "05321234567")
+        self.assertFalse(b.user.is_active)
+        # Onaydan önce giriş yok; ama nedenini söyleyen bir mesaj var
+        c = Client()
+        r = c.post(reverse("giris"), {"username": "karakoy", "password": "Lahana-2026"})
+        self.assertContains(r, "manav onayı bekleniyor")
+        self.assertNotIn("_auth_user_id", c.session)
+        # Yanlış şifreyle bekleyen hesap hakkında bilgi sızmaz
+        r = Client().post(reverse("giris"), {"username": "karakoy", "password": "yanlis-sifre-1"})
+        self.assertNotContains(r, "onay")
+        # Sipariş panelinde ve müşteriler sayfasında görünür
+        self.assertContains(self.c_admin.get(reverse("yonetim_panel")), "1 yeni restoran kaydı onay bekliyor")
+        page = self.c_admin.get(reverse("yonetim_subeler")).content.decode()
+        self.assertIn("Onay bekleyen kayıtlar (1)", page)
+        self.assertIn("05321234567", page)
+        # Onayla → giriş açılır, ortak listeyi alır, sipariş verebilir
+        self.c_admin.post(reverse("yonetim_subeler"), {"action": "approve", "branch": b.pk})
+        b.refresh_from_db()
+        self.assertFalse(b.awaiting_approval)
+        self.assertEqual(b.active_items().count(), 50)
+        c = Client()
+        self.assertTrue(c.login(username="karakoy", password="Lahana-2026"))
+        r = self.submit(c, {self.item(b, "Patates"): "2"}, self.key(c))
+        self.assertEqual(r.status_code, 302)
+        self.assertEqual(Order.objects.get().branch_name, "Karaköy Lokantası")
+
+    def test_reject_deletes_signup(self):
+        self.signup()
+        b = Branch.objects.get(name="Karaköy Lokantası")
+        self.c_admin.post(reverse("yonetim_subeler"), {"action": "reject", "branch": b.pk})
+        self.assertFalse(Branch.objects.filter(pk=b.pk).exists())
+        self.assertFalse(User.objects.filter(username="karakoy").exists())
+
+    def test_only_greengrocer_can_approve(self):
+        self.signup()
+        b = Branch.objects.get(name="Karaköy Lokantası")
+        self.assertEqual(self.c_fis.post(reverse("yonetim_subeler"), {"action": "approve", "branch": b.pk}).status_code, 403)
+        r = Client().post(reverse("yonetim_subeler"), {"action": "approve", "branch": b.pk})
+        self.assertEqual(r.status_code, 302)
+        b.refresh_from_db()
+        self.assertTrue(b.awaiting_approval)
+
+    def test_validation_messages(self):
+        r = self.signup(name="", phone="12", username="a b!", password="123")
+        self.assertEqual(r.status_code, 400)
+        for msg in ("Restoranın adını yazın.", "Geçerli bir telefon", "Kullanıcı adı 3–30 karakter", "çok kısa"):
+            self.assertContains(r, msg, status_code=400)
+        r = self.signup(name="fişekhane", username="fisekhane")
+        self.assertContains(r, "Bu adla kayıtlı bir restoran var", status_code=400)
+        self.assertContains(r, "Bu kullanıcı adı alınmış", status_code=400)
+        self.assertContains(r, 'value="fişekhane"', status_code=400)  # yazılanlar kaybolmaz
+
+    def test_bot_trap_and_rate_limit(self):
+        r = self.signup(web_sitesi="http://spam.example")
+        self.assertContains(r, "Kaydınız alındı")
+        self.assertFalse(Branch.objects.filter(name="Karaköy Lokantası").exists())
+        for i in range(5):
+            self.signup(name=f"Restoran {i}", username=f"restoran{i}")
+        r = self.signup(name="Restoran 6", username="restoran6")
+        self.assertContains(r, "Çok fazla kayıt denemesi", status_code=400)
+        self.assertEqual(Branch.objects.filter(awaiting_approval=True).count(), 5)
+
+    def test_closed_account_message(self):
+        self.c_admin.post(reverse("yonetim_sube", args=[self.fis.pk]), {"action": "deactivate"})
+        r = Client().post(reverse("giris"), {"username": "fisekhane", "password": PASSWORD})
+        self.assertContains(r, "Bu hesap kapatılmış")
+
+
+class DeployStartupTests(TestCase):
+    """Render her açılışta: migrate → ornek_subeleri_kur → yonetici_hazirla. Tekrar tekrar güvenle çalışmalı."""
+
+    def test_admin_bootstrap_is_idempotent(self):
+        import os
+        from unittest import mock
+        with mock.patch.dict(os.environ, {"ADMIN_USERNAME": "manav", "ADMIN_PASSWORD": "Sebze-Sifresi-2026"}):
+            call_command("yonetici_hazirla", stdout=StringIO())
+            u = User.objects.get(username="manav")
+            self.assertTrue(u.is_staff and u.check_password("Sebze-Sifresi-2026"))
+            u.set_password("Panelden-Degisti-1")
+            u.save()
+            call_command("yonetici_hazirla", stdout=StringIO())  # yeniden başlatma şifreyi ezmemeli
+            self.assertTrue(User.objects.get(username="manav").check_password("Panelden-Degisti-1"))
+        with mock.patch.dict(os.environ, {"ADMIN_USERNAME": "baska", "ADMIN_PASSWORD": "123"}):
+            out = StringIO()
+            call_command("yonetici_hazirla", stdout=out)  # zayıf şifre: site yine açılır, yönetici açılmaz
+            self.assertIn("oluşturulmadı", out.getvalue())
+            self.assertFalse(User.objects.filter(username="baska").exists())
+
+    def test_sample_list_not_restored_after_manav_removes_it(self):
+        from .catalog import remove_standard
+        call_command("ornek_subeleri_kur", stdout=StringIO())
+        for p in list(standard_products()):
+            remove_standard(p)
+        call_command("ornek_subeleri_kur", stdout=StringIO())  # sunucu yeniden açıldı
+        self.assertFalse(standard_products().exists())

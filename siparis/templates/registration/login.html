@@ -1,0 +1,24 @@
+{% extends "siparis/base.html" %}
+{% block title %}Giriş · Manav Sipariş{% endblock %}
+{% block mainclass %}wrap narrow{% endblock %}
+{% block content %}
+<section class="card login">
+  <h1>Giriş yap</h1>
+  <p class="muted">Manavınızın verdiği kullanıcı adı ve şifreyle giriş yapın.</p>
+  {% if locked %}<div class="alert alert-error" role="alert"><p>Çok fazla hatalı deneme yapıldı. Lütfen 15 dakika sonra tekrar deneyin ya da manavınızı arayın.</p></div>
+  {% elif form.non_field_errors %}<div class="alert alert-error" role="alert">{% for e in form.non_field_errors %}<p>{{ e }}</p>{% endfor %}</div>{% endif %}
+  <form method="post" novalidate>
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ next }}">
+    <label class="field"><span>Kullanıcı adı</span>
+      <input type="text" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" required value="{{ form.username.value|default:'' }}" autofocus>
+    </label>
+    <label class="field"><span>Şifre</span>
+      <input type="password" name="password" autocomplete="current-password" required>
+    </label>
+    <button class="btn btn-primary btn-block" type="submit">Giriş yap</button>
+  </form>
+  <p class="center">Hesabınız yok mu? <a href="{% url 'kayit' %}"><strong>Kayıt olun</strong></a></p>
+  <p class="muted small center">Şifrenizi unuttuysanız manavınızı arayın.</p>
+</section>
+{% endblock %}

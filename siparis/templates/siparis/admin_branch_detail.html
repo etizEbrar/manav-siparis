@@ -1,0 +1,44 @@
+{% extends "siparis/base.html" %}
+{% load manav %}
+{% block title %}{{ branch.name }} · Müşteri{% endblock %}
+{% block content %}
+<div class="page-head"><div><p class="eyebrow"><a href="{% url 'yonetim_subeler' %}">← Müşteriler</a></p><h1>{{ branch.name }}</h1>
+<p class="muted">Kullanıcı adı: <code>{{ branch.user.username }}</code> ·{% if branch.phone %} Tel: <a href="tel:{{ branch.phone }}">{{ branch.phone|telefon }}</a> ·{% endif %}
+{% if branch.user.is_active %}<span class="status status-hazir">Giriş açık</span>{% else %}<span class="status status-kapali">Giriş kapalı</span>{% endif %}</p></div></div>
+{% if errors %}<div class="alert alert-error" role="alert">{% for e in errors %}<p>{{ e }}</p>{% endfor %}</div>{% endif %}
+
+<section class="card form-card">
+  <h2>{% if has_password %}Şifreyi değiştir{% else %}Şifre belirle ve girişi aç{% endif %}</h2>
+  <form method="post" class="grid-form">{% csrf_token %}<input type="hidden" name="action" value="password">
+    <label class="field"><span>Yeni şifre <small class="muted">(en az 8 karakter)</small></span><input type="text" name="password" autocomplete="off" required></label>
+    <div><button class="btn btn-primary" type="submit">Şifreyi kaydet</button></div>
+  </form>
+  <p class="muted small">Şifreyi müşteriye iletin. Şifre değişince eski oturumları kapanır.</p>
+</section>
+
+<section class="card">
+  <h2>Son siparişler</h2>
+  {% if recent %}<ul class="history">{% for o in recent %}<li><a href="{% url 'yonetim_siparis' o.pk %}"><span><strong>{{ o.delivery_date|date:"j F l" }}</strong> teslim · No. {{ o.number }}</span><span class="status status-{{ o.status }}">{{ o.get_status_display }}</span></a></li>{% endfor %}</ul>
+  {% else %}<p class="muted">Henüz sipariş yok.</p>{% endif %}
+</section>
+
+<details class="card">
+  <summary><strong>Diğer ayarlar</strong></summary>
+  <div class="settings">
+    <p><a class="btn btn-ghost" href="{% url 'yonetim_katalog' branch.pk %}">Bu müşteriye özel ürün listesi</a>
+      <span class="muted small">Ortak listede olmayan bir ürün eklemek ya da bir ürünü yalnızca bu müşteriden gizlemek için.</span></p>
+    <form method="post" class="grid-form">{% csrf_token %}<input type="hidden" name="action" value="rename">
+      <label class="field"><span>Müşteri adı</span><input name="name" value="{{ branch.name }}" required></label>
+      <div><button class="btn" type="submit">Adı kaydet</button></div>
+    </form>
+    <form method="post">{% csrf_token %}
+      {% if branch.user.is_active %}
+        <button class="btn btn-danger" name="action" value="deactivate" type="submit">Girişi kapat</button>
+        <span class="muted small">Müşteri artık giriş yapamaz; eski siparişleri silinmez.</span>
+      {% elif has_password %}
+        <button class="btn btn-primary" name="action" value="activate" type="submit">Girişi aç</button>
+      {% endif %}
+    </form>
+  </div>
+</details>
+{% endblock %}

@@ -1,0 +1,9 @@
+{% load manav %}
+<table class="slip-table">
+  <thead><tr><th scope="col" class="c-no">#</th><th scope="col">Ürün</th><th scope="col" class="num">Miktar</th><th scope="col">Birim</th>{% if check_col %}<th scope="col" class="c-check">Hazırlandı</th>{% endif %}</tr></thead>
+  <tbody>
+  {% for line in order.lines.all %}
+    <tr><td class="c-no">{{ forloop.counter }}</td><td class="c-name">{{ line.product_name }}</td><td class="num c-qty" data-unit="{{ line.unit_label }}">{{ line.quantity|miktar }}</td><td class="c-unit">{{ line.unit_label }}</td>{% if check_col %}<td class="c-check"><span class="box"></span></td>{% endif %}</tr>
+  {% endfor %}
+  </tbody>
+</table>

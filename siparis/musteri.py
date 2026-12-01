@@ -1,0 +1,76 @@
+"""Müşteri (restoran) hesabı: kayıt formu ve yönetici formu aynı kuralları kullanır."""
+
+import re
+
+from django.contrib.auth import get_user_model
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
+from django.db import transaction
+from django.utils import timezone
+
+from .catalog import give_standard_list
+from .models import Branch
+
+USERNAME_RE = re.compile(r"^[a-z0-9._-]{3,30}$")
+
+
+def normalize_username(raw: str) -> str:
+    """"Karaköy" gibi yazılanı girişte kolay bir kullanıcı adına çevirir: karakoy."""
+    s = (raw or "").strip().replace("I", "ı").replace("İ", "i").lower()
+    s = s.translate(str.maketrans("çğıöşüâîû", "cgiosuaiu"))
+    return re.sub(r"\s+", "", s)
+
+
+def normalize_phone(raw: str) -> str:
+    digits = re.sub(r"\D", "", raw or "")
+    if digits.startswith("90") and len(digits) == 12:
+        digits = "0" + digits[2:]
+    if len(digits) == 10 and digits.startswith("5"):
+        digits = "0" + digits
+    return digits
+
+
+def check_customer(name, phone, username_raw, password, *, phone_required=True):
+    """Dönüş: (temizlenmiş veriler, {alan: hata})."""
+    errors = {}
+    name = re.sub(r"\s+", " ", (name or "").strip())[:120]
+    if not name:
+        errors["name"] = "Restoranın adını yazın."
+    elif Branch.objects.filter(name__iexact=name).exists():
+        errors["name"] = "Bu adla kayıtlı bir restoran var."
+    phone = normalize_phone(phone)
+    if phone_required or phone:
+        if not (10 <= len(phone) <= 13):
+            errors["phone"] = "Geçerli bir telefon numarası yazın (ör. 0532 123 45 67)."
+    username = normalize_username(username_raw)
+    User = get_user_model()
+    if not username:
+        errors["username"] = "Bir kullanıcı adı seçin (ör. karakoy)."
+    elif not USERNAME_RE.match(username):
+        errors["username"] = "Kullanıcı adı 3–30 karakter olmalı; harf, rakam, nokta ya da tire kullanın."
+    elif User.objects.filter(username__iexact=username).exists():
+        errors["username"] = "Bu kullanıcı adı alınmış, başka bir tane seçin."
+    if not password:
+        errors["password"] = "Bir şifre belirleyin."
+    else:
+        try:
+            validate_password(password, User(username=username))
+        except ValidationError as e:
+            errors["password"] = " ".join(e.messages)
+    return {"name": name, "phone": phone, "username": username, "password": password}, errors
+
+
+@transaction.atomic
+def create_customer(data, *, approved):
+    """Onaylı müşteri hemen sipariş verebilir; onaysız (kendi kaydı) manavı bekler."""
+    User = get_user_model()
+    user = User(username=data["username"], is_active=approved)
+    user.set_password(data["password"])
+    user.save()
+    branch = Branch.objects.create(
+        name=data["name"], user=user, phone=data["phone"],
+        awaiting_approval=not approved, catalog_confirmed_at=timezone.now(),
+    )
+    if approved:
+        give_standard_list(branch)
+    return branch

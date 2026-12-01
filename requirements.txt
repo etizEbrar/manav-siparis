@@ -1,0 +1,8 @@
+# Python 3.10+ : Django 5.2 LTS (üretim için önerilen).
+Django>=5.2,<6.0 ; python_version >= "3.10"
+# macOS'taki eski Python 3.9 ile yerel deneme için Django 4.2. Üretimde Python 3.10+ kullanın.
+Django>=4.2,<5.0 ; python_version < "3.10"
+openpyxl>=3.1,<4
+whitenoise>=6.6,<7
+psycopg[binary]>=3.1,<4
+gunicorn>=23,<24

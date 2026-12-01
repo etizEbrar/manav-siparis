@@ -1,0 +1,34 @@
+# Render.com kurulumu (Blueprint). Render panelinde: New → Blueprint → bu depoyu seçin.
+# Şu an ÜCRETSİZ deneme planı: site 15 dk kullanılmazsa uyur (ilk açılış ~1 dk),
+# ücretsiz veritabanı 30 gün sonra silinir. Kalıcı kullanım için iki "plan: free" satırını
+# "plan: starter" (site) ve "plan: basic-256mb" (veritabanı) yapın.
+databases:
+  - name: manav-db
+    plan: free
+    region: frankfurt
+    databaseName: manav
+    user: manav
+
+services:
+  - type: web
+    name: manav-siparis
+    runtime: python
+    plan: free
+    region: frankfurt
+    buildCommand: pip install -r requirements.txt && python manage.py collectstatic --noinput
+    startCommand: >-
+      python manage.py migrate --noinput &&
+      python manage.py ornek_subeleri_kur &&
+      python manage.py yonetici_hazirla &&
+      gunicorn manav.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --timeout 60 --access-logfile -
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: manav-db
+          property: connectionString
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: ADMIN_USERNAME
+        value: manav
+      - key: ADMIN_PASSWORD
+        sync: false  # Render kurulumda sorar; depoya yazılmaz

@@ -1,0 +1,96 @@
+{% extends "siparis/base.html" %}
+{% load static manav %}
+{% block title %}Yeni sipariş · {{ branch.name }}{% endblock %}
+{% block bodyclass %}page-order{% endblock %}
+{% block content %}
+<form id="order-form" class="order-form" method="post" action="{% url 'siparis_yeni' %}" novalidate
+      data-branch="{{ branch.pk }}" data-restore="{% if restore_draft %}1{% else %}0{% endif %}">
+  {% csrf_token %}
+  <input type="hidden" name="idempotency_key" value="{{ key }}" id="idem-key">
+  <input type="hidden" name="step" value="review">
+  {% if repeated_from %}<input type="hidden" name="repeated_from" value="{{ repeated_from.pk }}">{% endif %}
+
+  <div class="order-head">
+    <h1>{% if repeat %}Son siparişi tekrarla{% else %}Yeni sipariş{% endif %}</h1>
+    {% if has_previous and not repeat %}
+      <a class="btn btn-ghost btn-sm" href="{% url 'siparis_tekrarla' %}">Son siparişi tekrarla</a>
+    {% endif %}
+  </div>
+
+  {% if repeat %}
+  <div class="alert alert-info" role="status">
+    <p>Son siparişinizdeki miktarlar yazıldı. Kontrol edip teslim gününü seçin; henüz gönderilmedi.</p>
+    {% if repeat.flags %}<p><strong>{{ repeat.flags|length }} ürün kontrol bekliyor</strong> — sarı ile işaretli.</p>{% endif %}
+    {% if repeat.removed %}
+      <p><strong>Artık listenizde olmayan ürünler</strong> (taslağa eklenmedi):</p>
+      <ul>{% for name, prev in repeat.removed %}<li>{{ name }} — önceki: {{ prev }}</li>{% endfor %}</ul>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  <div id="draft-restored" class="alert alert-info" hidden role="status">
+    <p>Gönderilmemiş miktarlarınız geri yüklendi.</p>
+    <button type="button" class="btn btn-ghost btn-sm" id="draft-clear">Listeyi temizle</button>
+  </div>
+
+  {% if general_errors %}
+  <div class="alert alert-error" role="alert" id="genel-hata">{% for e in general_errors %}<p>{{ e }}</p>{% endfor %}</div>
+  {% endif %}
+
+  <section class="card date-card {% if date_error %}has-error{% endif %}">
+    <label class="date-label" for="delivery_date">Ne zaman gelsin?</label>
+    <div class="chips" role="group" aria-label="Hızlı tarih seçimi">
+      <button type="button" class="chip" data-date="{{ today|date:'Y-m-d' }}">Bugün<small>{{ today|date:"j M" }}</small></button>
+      <button type="button" class="chip" data-date="{{ tomorrow|date:'Y-m-d' }}">Yarın<small>{{ tomorrow|date:"j M" }}</small></button>
+      <button type="button" class="chip" data-date="{{ day_after|date:'Y-m-d' }}">{{ day_after|date:"l" }}<small>{{ day_after|date:"j M" }}</small></button>
+    </div>
+    <details class="other-date" {% if delivery_raw and delivery_raw != today|date:'Y-m-d' and delivery_raw != tomorrow|date:'Y-m-d' and delivery_raw != day_after|date:'Y-m-d' %}open{% endif %}>
+      <summary>Başka bir gün seç</summary>
+      <input type="date" id="delivery_date" name="delivery_date" value="{{ delivery_raw }}"
+             min="{{ today|date:'Y-m-d' }}" max="{{ max_date|date:'Y-m-d' }}" required
+             aria-describedby="date-help date-err">
+    </details>
+    <p class="muted small" id="date-help"><strong id="secilen-tarih"></strong></p>
+    <p class="field-error" id="date-err" {% if not date_error %}hidden{% endif %}>{{ date_error }}</p>
+  </section>
+
+  <div class="search">
+    <input type="search" id="urun-ara" placeholder="Ürün ara…" aria-label="Ürün ara" autocomplete="off">
+  </div>
+
+  <ol class="product-list" id="product-list">
+    {% for r in rows %}
+    <li class="prow{% if r.value %} filled{% endif %}{% if r.error %} has-error{% endif %}{% if r.flag %} flagged{% endif %}"
+        data-name="{{ r.item.display_name|lower }}">
+      <label class="pname" for="q_{{ r.item.pk }}">{{ r.item.display_name }}</label>
+      {% if r.flag %}<p class="flag-note">{{ r.flag }}</p>{% endif %}
+      <div class="qty">
+        <input id="q_{{ r.item.pk }}" name="q_{{ r.item.pk }}" value="{{ r.value }}"
+               inputmode="{% if r.item.unit == 'kg' or r.item.unit == 'g' %}decimal{% else %}numeric{% endif %}"
+               autocomplete="off" enterkeyhint="next"
+               data-int="{% if r.item.unit == 'kg' or r.item.unit == 'g' %}0{% else %}1{% endif %}"
+               data-unit="{{ r.item.unit_label }}" data-label="{{ r.item.display_name }}"
+               aria-describedby="err_{{ r.item.pk }}" {% if r.error %}aria-invalid="true"{% endif %}>
+        <span class="unit" aria-hidden="true">{{ r.item.unit_label }}</span>
+      </div>
+      <p class="field-error" id="err_{{ r.item.pk }}" {% if not r.error %}hidden{% endif %}>{{ r.error }}</p>
+    </li>
+    {% endfor %}
+  </ol>
+  <p class="muted small center" id="ara-bos" hidden>Aramaya uyan ürün yok.</p>
+
+  <section class="card">
+    <label class="field"><span>Sipariş notu <small class="muted">(isteğe bağlı)</small></span>
+      <textarea name="note" id="note" rows="3" maxlength="1000" placeholder="Ör. Domatesler çok olgun olmasın.">{{ note }}</textarea>
+    </label>
+  </section>
+
+  <div class="sticky-bar">
+    <div class="sticky-in">
+      <p class="count" aria-live="polite"><strong id="secili-sayi">0</strong> ürün seçildi</p>
+      <button type="submit" class="btn btn-primary btn-lg" id="kontrol-btn">Kontrol et</button>
+    </div>
+  </div>
+</form>
+{% endblock %}
+{% block scripts %}<script src="{% static 'siparis/order.js' %}?v={{ static_v }}"></script>{% endblock %}

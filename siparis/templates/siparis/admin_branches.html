@@ -1,0 +1,64 @@
+{% extends "siparis/base.html" %}
+{% block title %}Müşteriler · Manav{% endblock %}
+{% block mainclass %}wrap wide{% endblock %}
+{% load manav %}
+{% block content %}
+<div class="page-head"><div><p class="eyebrow">Müşteriler</p><h1>{{ branches|length }} müşteri</h1></div></div>
+
+{% if pending %}
+<section class="card pending" id="onay-bekleyen">
+  <h2>Onay bekleyen kayıtlar ({{ pending|length }})</h2>
+  <p class="muted small">Bu restoranlar kendileri kayıt oldu. Tanıdığınız restoranı onaylayın; onaylanınca ortak ürün listesiyle hemen sipariş verebilir.</p>
+  <ul class="pending-list">
+  {% for b in pending %}
+    <li>
+      <div><strong>{{ b.name }}</strong><br>
+        <span class="muted small">Tel: <a href="tel:{{ b.phone }}">{{ b.phone|telefon }}</a> · Kullanıcı adı: <code>{{ b.user.username }}</code> · {{ b.created_at|date:"j M H:i" }}</span></div>
+      <div class="row-actions">
+        <form method="post" class="inline">{% csrf_token %}<input type="hidden" name="branch" value="{{ b.pk }}">
+          <button class="btn btn-primary" name="action" value="approve" type="submit">Onayla</button></form>
+        <form method="post" class="inline">{% csrf_token %}<input type="hidden" name="branch" value="{{ b.pk }}">
+          <button class="btn btn-danger" name="action" value="reject" type="submit" onclick="return confirm('{{ b.name|escapejs }} kaydı silinsin mi?')">Reddet</button></form>
+      </div>
+    </li>
+  {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+<section class="card form-card" id="yeni-musteri">
+  <h2>Yeni müşteri ekle</h2>
+  {% if errors.genel %}<div class="alert alert-error" role="alert"><p>{{ errors.genel }}</p></div>{% endif %}
+  <form method="post" class="grid-form" novalidate>
+    {% csrf_token %}
+    <label class="field"><span>Restoran adı</span><input name="name" value="{{ form.name }}" required placeholder="Ör. Karaköy Lokantası">
+      {% if errors.name %}<span class="field-error">{{ errors.name }}</span>{% endif %}</label>
+    <label class="field"><span>Telefon <small class="muted">(isteğe bağlı)</small></span><input name="phone" value="{{ form.phone }}" type="tel" placeholder="0532 123 45 67">
+      {% if errors.phone %}<span class="field-error">{{ errors.phone }}</span>{% endif %}</label>
+    <label class="field"><span>Kullanıcı adı</span><input name="username" value="{{ form.username }}" required autocapitalize="none" autocorrect="off" placeholder="ör. karakoy">
+      {% if errors.username %}<span class="field-error">{{ errors.username }}</span>{% endif %}</label>
+    <label class="field"><span>Şifre <small class="muted">(en az 8 karakter)</small></span><input type="text" name="password" value="{{ form.password }}" autocomplete="off" required>
+      {% if errors.password %}<span class="field-error">{{ errors.password }}</span>{% endif %}</label>
+    <div><button class="btn btn-primary" type="submit">Müşteriyi ekle</button></div>
+  </form>
+  <p class="muted small">Restoran ortak ürün listesiyle hemen sipariş verebilir. Kullanıcı adı ve şifreyi restorana iletin. Restoranlar giriş sayfasından kendileri de kayıt olabilir; o zaman burada onayınızı bekler.</p>
+</section>
+
+<div class="table-wrap card">
+<table class="orders">
+  <thead><tr><th>Müşteri</th><th>Kullanıcı adı</th><th>Giriş</th><th>Son sipariş</th><th class="num">Sipariş</th><th></th></tr></thead>
+  <tbody>
+  {% for b in branches %}
+    <tr>
+      <td><a href="{% url 'yonetim_sube' b.pk %}"><strong>{{ b.name }}</strong></a></td>
+      <td><code>{{ b.user.username }}</code></td>
+      <td>{% if b.user.is_active %}<span class="status status-hazir">Açık</span>{% else %}<span class="status status-kapali">Kapalı</span>{% endif %}</td>
+      <td class="muted">{% if b.last_order %}{{ b.last_order|date:"j M H:i" }}{% else %}—{% endif %}</td>
+      <td class="num">{{ b.order_count }}</td>
+      <td class="row-actions"><a class="btn btn-sm" href="{% url 'yonetim_sube' b.pk %}">Aç</a></td>
+    </tr>
+  {% empty %}<tr><td colspan="6" class="empty-row">Henüz müşteri yok. Yukarıdan ekleyin ya da restoranlar giriş sayfasındaki “Kayıt olun” ile kendileri kayıt olsun.</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}

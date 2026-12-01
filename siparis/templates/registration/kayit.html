@@ -1,0 +1,37 @@
+{% extends "siparis/base.html" %}
+{% block title %}Kayıt ol · Manav Sipariş{% endblock %}
+{% block mainclass %}wrap narrow{% endblock %}
+{% block content %}
+<section class="card login">
+  <h1>Restoran kaydı</h1>
+  <p class="muted">Kaydınızı manav onaylayınca bu bilgilerle giriş yapıp sipariş verebilirsiniz.</p>
+  {% if errors.genel %}<div class="alert alert-error" role="alert"><p>{{ errors.genel }}</p></div>{% endif %}
+  <form method="post" novalidate>
+    {% csrf_token %}
+    <div class="hp" aria-hidden="true" style="position:absolute;left:-9999px;top:auto;width:1px;height:1px;overflow:hidden"><label>Bu alanı boş bırakın<input type="text" name="web_sitesi" tabindex="-1" autocomplete="off"></label></div>
+    <label class="field"><span>Restoran adı</span>
+      <input name="name" value="{{ form.name }}" required autocomplete="organization" placeholder="Ör. Karaköy Lokantası" {% if errors.name %}aria-invalid="true"{% endif %} aria-describedby="e-name">
+      {% if errors.name %}<span class="field-error" id="e-name">{{ errors.name }}</span>{% endif %}</label>
+    <label class="field"><span>Telefon</span>
+      <input name="phone" value="{{ form.phone }}" required type="tel" inputmode="tel" autocomplete="tel" placeholder="0532 123 45 67" {% if errors.phone %}aria-invalid="true"{% endif %} aria-describedby="e-phone">
+      {% if errors.phone %}<span class="field-error" id="e-phone">{{ errors.phone }}</span>{% endif %}</label>
+    <label class="field"><span>Kullanıcı adı <small class="muted">(girişte kullanacağınız ad)</small></span>
+      <input name="username" value="{{ form.username }}" required autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="username" placeholder="ör. karakoy" {% if errors.username %}aria-invalid="true"{% endif %} aria-describedby="e-username">
+      {% if errors.username %}<span class="field-error" id="e-username">{{ errors.username }}</span>{% endif %}</label>
+    <label class="field"><span>Şifre <small class="muted">(en az 8 karakter, harf ve rakam)</small></span>
+      <span class="pw-row"><input type="password" name="password" id="sifre" required autocomplete="new-password" {% if errors.password %}aria-invalid="true"{% endif %} aria-describedby="e-password">
+      <button type="button" class="btn btn-ghost btn-sm" id="sifre-goster" aria-controls="sifre">Göster</button></span>
+      {% if errors.password %}<span class="field-error" id="e-password">{{ errors.password }}</span>{% endif %}</label>
+    <button class="btn btn-primary btn-block" type="submit">Kayıt ol</button>
+  </form>
+  <p class="muted small center">Hesabınız var mı? <a href="{% url 'giris' %}">Giriş yapın</a></p>
+</section>
+{% endblock %}
+{% block scripts %}<script>
+(function () {
+  var b = document.getElementById("sifre-goster"), i = document.getElementById("sifre");
+  if (b && i) b.addEventListener("click", function () {
+    var show = i.type === "password"; i.type = show ? "text" : "password"; b.textContent = show ? "Gizle" : "Göster";
+  });
+})();
+</script>{% endblock %}

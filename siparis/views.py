@@ -1,0 +1,105 @@
+from django.contrib.auth import get_user_model
+from django.contrib.auth.decorators import login_required
+from django.contrib.auth.views import LoginView
+from django.core.cache import cache
+from django.db import IntegrityError
+from django.shortcuts import redirect, render
+from django.views.decorators.http import require_http_methods
+
+from .musteri import check_customer, create_customer, normalize_username
+
+LOGIN_FAIL_LIMIT = 5
+LOGIN_LOCK_SECONDS = 15 * 60
+
+
+@login_required
+def yonlendir(request):
+    if request.user.is_staff:
+        return redirect("yonetim_panel")
+    return redirect("siparis_yeni")
+
+
+def _fail_key(request, username):
+    ip = request.META.get("REMOTE_ADDR", "")
+    return f"giris-hata:{ip}:{(username or '').strip().lower()[:150]}"
+
+
+class GirisView(LoginView):
+    """Django'nun giriş ekranı + kaba kuvvet denemelerine karşı basit kilit.
+
+    Aynı kullanıcı adı ve IP için 5 hatalı denemeden sonra 15 dakika giriş denenemez.
+    """
+
+    redirect_authenticated_user = True
+
+    def post(self, request, *args, **kwargs):
+        key = _fail_key(request, request.POST.get("username"))
+        if (cache.get(key) or 0) >= LOGIN_FAIL_LIMIT:
+            # Bağlanmamış form: kilitliyken şifre hiç denenmez (doğru olup olmadığı da sızmaz).
+            form = self.get_form_class()(request=request, initial={"username": request.POST.get("username", "")})
+            ctx = self.get_context_data(form=form, locked=True)
+            return self.render_to_response(ctx, status=429)
+        return super().post(request, *args, **kwargs)
+
+    def form_invalid(self, form):
+        username = self.request.POST.get("username", "")
+        password = self.request.POST.get("password", "")
+        # Şifre doğru ama hesap kapalıysa nedenini söyle (onay bekliyor / kapatıldı).
+        # Yalnızca doğru şifreyi bilen kişi bu mesajı görür; hatalı deneme sayılmaz.
+        user = get_user_model().objects.filter(username=username).select_related("branch").first() if username else None
+        if user is not None and not user.is_active and password and user.check_password(password):
+            branch = getattr(user, "branch", None)
+            if branch is not None and branch.awaiting_approval:
+                msg = "Kaydınız alındı, manav onayı bekleniyor. Onaylandığında bu bilgilerle giriş yapabilirsiniz."
+            else:
+                msg = "Bu hesap kapatılmış. Lütfen manavınızla görüşün."
+            form.errors.pop("__all__", None)
+            form.add_error(None, msg)
+            return self.render_to_response(self.get_context_data(form=form))
+        key = _fail_key(self.request, username)
+        try:
+            cache.incr(key)
+        except ValueError:
+            cache.set(key, 1, LOGIN_LOCK_SECONDS)
+        return super().form_invalid(form)
+
+    def form_valid(self, form):
+        cache.delete(_fail_key(self.request, self.request.POST.get("username")))
+        return super().form_valid(form)
+
+
+# --- Restoranın kendi kaydı (manav onayıyla açılır) -------------------------------
+
+REGISTER_LIMIT_PER_HOUR = 5
+
+
+@require_http_methods(["GET", "POST"])
+def kayit(request):
+    """Herkese açık kayıt formu. Hesap kapalı açılır; manav onaylayınca giriş yapılabilir."""
+    if request.user.is_authenticated:
+        return redirect("yonlendir")
+    form = {"name": "", "phone": "", "username": ""}
+    errors = {}
+    if request.method == "POST":
+        form = {k: (request.POST.get(k) or "").strip()[:150] for k in form}
+        # Robot tuzağı: insanlar bu gizli alanı görmez ve doldurmaz.
+        if request.POST.get("web_sitesi"):
+            return render(request, "registration/kayit_tamam.html", {"username": normalize_username(form["username"])})
+        ip_key = f"kayit:{request.META.get('REMOTE_ADDR', '')}"
+        data, errors = check_customer(form["name"], form["phone"], form["username"], request.POST.get("password", ""))
+        if "name" in errors and errors["name"].startswith("Bu adla"):
+            errors["name"] += " Daha önce kayıt olduysanız giriş yapın ya da manavı arayın."
+        if (cache.get(ip_key) or 0) >= REGISTER_LIMIT_PER_HOUR:
+            errors["genel"] = "Çok fazla kayıt denemesi yapıldı. Lütfen bir saat sonra tekrar deneyin ya da manavınızı arayın."
+        if not errors:
+            try:
+                create_customer(data, approved=False)
+            except IntegrityError:
+                errors["genel"] = "Bu ad ya da kullanıcı adı az önce alındı. Lütfen başka bir tane deneyin."
+            else:
+                try:
+                    cache.incr(ip_key)
+                except ValueError:
+                    cache.set(ip_key, 1, 60 * 60)
+                return render(request, "registration/kayit_tamam.html", {"username": data["username"], "name": data["name"]})
+    return render(request, "registration/kayit.html", {"form": form, "errors": errors}, status=400 if errors else 200)

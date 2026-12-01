@@ -1,0 +1,81 @@
+{% extends "siparis/base.html" %}
+{% load static %}
+{% block title %}{{ branch.name }} · Ürün listesi{% endblock %}
+{% block mainclass %}wrap wide{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><p class="eyebrow"><a href="{% url 'yonetim_sube' branch.pk %}">{{ branch.name }}</a></p><h1>Bu müşteriye özel ürün listesi</h1>
+  <p class="muted">Genel değişiklikler için <a href="{% url 'yonetim_urunler' %}">ortak ürün listesini</a> kullanın. Buradaki değişiklik yalnızca bu müşteriyi etkiler.</p></div>
+  {% if branch.catalog_confirmed %}<span class="status status-hazir">Katalog onaylı</span>{% else %}<span class="status status-yeni">Onay bekliyor</span>{% endif %}
+</div>
+{% if errors %}<div class="alert alert-error" role="alert">{% for e in errors %}<p>{{ e }}</p>{% endfor %}</div>{% endif %}
+
+{% if not branch.catalog_confirmed %}
+<section class="alert alert-warn">
+  <p><strong>Bu liste fotoğraftan aktarıldı.</strong> Birimler fotoğrafta yazmadığı için tahmindir. Sarı satırlardaki notu okuyun, birimi düzeltin ya da “Birim doğru” kutusunu işaretleyin. {{ unconfirmed }} satır kaldı.</p>
+  <form method="post" class="inline">{% csrf_token %}<button class="btn btn-primary" name="action" value="confirm" type="submit" {% if unconfirmed %}disabled title="Önce tüm birimleri onaylayın"{% endif %}>Kataloğu onayla</button></form>
+</section>
+{% endif %}
+
+<form method="post" id="katalog-form">
+  {% csrf_token %}<input type="hidden" name="action" value="save">
+  <div class="table-wrap card">
+  <table class="catalog">
+    <thead><tr><th class="c-pos">Sıra</th><th>Müşterideki ad</th><th>Birim</th><th>Birim doğru</th><th>Ortak ürün (satın alma)</th><th>Kaldır</th></tr></thead>
+    <tbody>
+    {% for it in items %}
+      <tr id="urun-{{ it.pk }}" class="{% if not it.unit_confirmed %}needs-review{% endif %}">
+        <td class="c-pos"><input class="pos" name="pos_{{ it.pk }}" value="{{ forloop.counter }}" inputmode="numeric" aria-label="{{ it.display_name }} sırası">
+          <span class="movers">
+            <button class="mv" form="mv-{{ it.pk }}-up" type="submit" aria-label="Yukarı taşı">▲</button>
+            <button class="mv" form="mv-{{ it.pk }}-down" type="submit" aria-label="Aşağı taşı">▼</button>
+          </span></td>
+        <td><input name="name_{{ it.pk }}" value="{{ it.display_name }}" required aria-label="Ürün adı">
+          {% if it.review_note and not it.unit_confirmed %}<p class="flag-note">{{ it.review_note }}</p>{% endif %}</td>
+        <td><select name="unit_{{ it.pk }}" aria-label="{{ it.display_name }} birimi" data-orig="{{ it.unit }}" class="unit-select">
+          {% for v, l in unit_choices %}<option value="{{ v }}" {% if it.unit == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></td>
+        <td class="center"><label class="check"><input type="checkbox" name="confirm_{{ it.pk }}" {% if it.unit_confirmed %}checked{% endif %}><span class="sr-only">{{ it.display_name }} birimi doğru</span></label></td>
+        <td><select name="product_{{ it.pk }}" class="product-select" aria-label="{{ it.display_name }} ortak ürünü">
+          {% for p, used in products %}<option value="{{ p.pk }}" {% if p.pk == it.product_id %}selected{% endif %}>{{ p.name }}{% if used %} — {{ used }}{% endif %}</option>{% endfor %}
+        </select></td>
+        <td class="center"><label class="check"><input type="checkbox" name="remove_{{ it.pk }}"><span class="sr-only">{{ it.display_name }} listeden kaldır</span></label></td>
+      </tr>
+    {% empty %}<tr><td colspan="6" class="empty-row">Liste boş. Aşağıdan ürün ekleyin.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <div class="form-foot"><button class="btn btn-primary btn-lg" type="submit">Değişiklikleri kaydet</button>
+  <p class="muted small">Ortak ürün: farklı müşterilerdeki aynı ürünü satın alma listesinde birleştirmek için aynı ortak ürünü seçin. Seçip kaydetmeniz onay sayılır.</p></div>
+</form>
+{% for it in items %}
+<form method="post" id="mv-{{ it.pk }}-up" hidden>{% csrf_token %}<input type="hidden" name="action" value="move"><input type="hidden" name="item" value="{{ it.pk }}"><input type="hidden" name="dir" value="up"></form>
+<form method="post" id="mv-{{ it.pk }}-down" hidden>{% csrf_token %}<input type="hidden" name="action" value="move"><input type="hidden" name="item" value="{{ it.pk }}"><input type="hidden" name="dir" value="down"></form>
+{% endfor %}
+
+<section class="card form-card">
+  <h2>Ürün ekle</h2>
+  <form method="post">{% csrf_token %}<input type="hidden" name="action" value="add">
+    <label class="field"><span>Her satıra bir ürün. Birimi “;” ile yazabilirsiniz: <code>ROKA ; bağ</code></span>
+      <textarea name="bulk" rows="4" placeholder="ROKA ; bağ&#10;AVOKADO ; adet&#10;DEREOTU"></textarea></label>
+    <label class="field compact"><span>Birim yazılmayanlar için</span>
+      <select name="default_unit">{% for v, l in unit_choices %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select></label>
+    <button class="btn" type="submit">Listenin sonuna ekle</button>
+  </form>
+</section>
+
+{% if archived %}
+<section class="card">
+  <h2>Listeden kaldırılanlar</h2>
+  <ul class="plain">{% for it in archived %}<li>{{ it.display_name }} ({{ it.unit_label }})
+    <form method="post" class="inline">{% csrf_token %}<input type="hidden" name="action" value="restore"><input type="hidden" name="item" value="{{ it.pk }}"><button class="btn btn-sm btn-ghost" type="submit">Geri al</button></form></li>{% endfor %}</ul>
+</section>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script>
+document.querySelectorAll('.unit-select').forEach(function (s) {
+  s.addEventListener('change', function () {
+    var box = s.closest('tr').querySelector('input[name^="confirm_"]');
+    if (box && s.value !== s.dataset.orig) box.checked = true;
+  });
+});
+</script>{% endblock %}

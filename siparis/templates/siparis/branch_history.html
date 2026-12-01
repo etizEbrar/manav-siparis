@@ -1,0 +1,20 @@
+{% extends "siparis/base.html" %}
+{% load manav %}
+{% block title %}Siparişlerim{% endblock %}
+{% block mainclass %}wrap narrow{% endblock %}
+{% block content %}
+<div class="order-head"><p class="eyebrow">{{ branch.name|buyuk }}</p><h1>Siparişlerim</h1>
+{% if orders %}<a class="btn btn-ghost btn-sm" href="{% url 'siparis_tekrarla' %}">Son siparişi tekrarla</a>{% endif %}</div>
+{% if orders %}
+<ul class="history">
+  {% for o in orders %}
+  <li><a href="{% url 'siparis_detay' o.pk %}">
+    <span><strong>{{ o.delivery_date|date:"j F l" }}</strong> teslim<br><small class="muted">No. {{ o.number }} · gönderildi {{ o.created_at|date:"j M H:i" }} · {{ o.lines.all|length }} ürün</small></span>
+    <span class="status status-{{ o.status }}">{{ o.get_status_display }}</span>
+  </a></li>
+  {% endfor %}
+</ul>
+{% else %}
+<section class="card empty"><h2>Henüz siparişiniz yok</h2><p>İlk siparişiniz burada görünecek.</p><a class="btn btn-primary" href="{% url 'siparis_yeni' %}">Sipariş ver</a></section>
+{% endif %}
+{% endblock %}

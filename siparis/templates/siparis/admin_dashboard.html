@@ -1,0 +1,65 @@
+{% extends "siparis/base.html" %}
+{% load static manav %}
+{% block title %}Siparişler · Manav{% endblock %}
+{% block bodyclass %}page-admin fis-sayfasi{% endblock %}
+{% block mainclass %}wrap wide{% endblock %}
+{% block head %}<script src="{% static 'siparis/fis.js' %}?v={{ static_v }}"></script>{% endblock %}
+{% block content %}
+<div class="kuyruk-ust no-print">
+  <div>
+    <h1>Siparişler</h1>
+    <nav class="sekmeler" aria-label="Sipariş listeleri">
+      <a href="{% url 'yonetim_panel' %}{% if filter_qs %}?{{ filter_qs }}{% endif %}" {% if filters.liste != "teslim" %}aria-current="page"{% endif %}>Bekleyenler (<span id="bekleyen-sayi">{{ waiting_count }}</span>)</a>
+      <a href="{% url 'yonetim_panel' %}?liste=teslim{% if filter_qs %}&amp;{{ filter_qs }}{% endif %}" {% if filters.liste == "teslim" %}aria-current="page"{% endif %}>Teslim edilenler</a>
+    </nav>
+  </div>
+  <div class="ust-sag">
+    {% if pending_signups %}<a class="alert alert-warn inline-alert" href="{% url 'yonetim_subeler' %}#onay-bekleyen">{{ pending_signups }} yeni restoran kaydı onay bekliyor</a>{% endif %}
+    <p class="muted small" aria-live="polite">Yeni sipariş gelince liste kendiliğinden yenilenir ve ses çalar · <span id="son-kontrol">{{ now|date:"H:i:s" }}</span> <span id="baglanti" class="conn" hidden></span><span id="yeni-sayi" hidden>{{ new_count }}</span></p>
+  </div>
+</div>
+
+<div class="kuyruk-duzen">
+  <section class="kuyruk no-print" aria-label="Sipariş sırası (ilk gelen en üstte)">
+    <ol class="kuyruk-liste" id="siparis-satirlari" data-url="{% url 'yonetim_satirlar' %}" data-secili="{{ selected.pk|default:'' }}">
+      {% include "siparis/_admin_order_rows.html" %}
+    </ol>
+    <details class="suz" {% if filters_on %}open{% endif %}>
+      <summary>Süz{% if filters_on %} (açık){% endif %}</summary>
+      <form method="get" class="suz-form">
+        {% if filters.liste == "teslim" %}<input type="hidden" name="liste" value="teslim">{% endif %}
+        <label class="field"><span>Müşteri</span><select name="sube"><option value="">Hepsi</option>
+          {% for b in branches %}<option value="{{ b.pk }}" {% if filters.sube == b.pk|stringformat:"s" %}selected{% endif %}>{{ b.name }}</option>{% endfor %}</select></label>
+        <label class="field"><span>Teslim tarihi</span><input type="date" name="tarih" value="{{ filters.tarih }}"></label>
+        <label class="field"><span>Durum</span><select name="durum"><option value="">Hepsi</option>
+          {% for v, l in statuses %}<option value="{{ v }}" {% if filters.durum == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>
+        <div class="suz-dugmeler"><button class="btn btn-sm btn-primary" type="submit">Süz</button>
+          {% if filters_on %}<a class="btn btn-sm btn-ghost" href="{% url 'yonetim_panel' %}{% if filters.liste == 'teslim' %}?liste=teslim{% endif %}">Temizle</a>{% endif %}
+          {% if filters.tarih %}<a class="btn btn-sm btn-ghost" href="{% url 'yonetim_fisler_excel' %}?tarih={{ filters.tarih }}">Bu günün tüm fişleri (Excel)</a>{% endif %}</div>
+      </form>
+    </details>
+  </section>
+
+  <section class="secili" aria-label="Seçili sipariş">
+    {% if selected %}
+      <div class="fis-arac no-print">
+        <button type="button" class="btn btn-primary btn-lg" onclick="window.print()">Hazırlama fişini yazdır</button>
+        <a class="btn" href="{% url 'yonetim_siparis_excel' selected.pk %}">Excel’e indir</a>
+      </div>
+      {% include "siparis/_fis.html" with order=selected %}
+      <form method="post" action="{% url 'yonetim_siparis_durum' selected.pk %}" class="durum no-print">
+        {% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <span class="muted small">Durum</span>
+        {% for v, l in statuses %}
+          <button type="submit" name="status" value="{{ v }}" class="seg{% if selected.status == v %} is-on{% endif %}" aria-pressed="{% if selected.status == v %}true{% else %}false{% endif %}">{{ l }}</button>
+        {% endfor %}
+      </form>
+      <p class="muted small no-print center">Geldi: {{ selected.created_at|date:"j F Y H:i" }}{% if selected.status_changed_at %} · durum değişti: {{ selected.status_changed_at|date:"j F H:i" }}{% endif %}</p>
+    {% else %}
+      <div class="secili-bos no-print"><p><strong>{% if orders %}Soldan bir sipariş seçin.{% else %}Şu an bekleyen sipariş yok.{% endif %}</strong></p>
+        <p class="muted">Sipariş gelince solda sırayla görünür; tıklayınca fişi burada açılır.</p></div>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{% static 'siparis/dashboard.js' %}?v={{ static_v }}"></script>{% endblock %}
