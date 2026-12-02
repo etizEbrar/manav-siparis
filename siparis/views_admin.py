@@ -19,13 +19,13 @@ from django.views.decorators.http import require_POST
 
 from . import excel
 from .access import staff_required
-from .musteri import check_customer, create_customer
+from .musteri import check_customer, clean_name, create_customer, name_taken
 from .catalog import (
     add_item, add_standard, give_standard_list, map_item_to_product, parse_lines,
     remove_standard, standard_products, update_standard_many,
 )
 from .models import Branch, CatalogItem, Order, OrderLine, Product
-from .services import purchasing_rows, today_istanbul, tr_sort_key
+from .services import parse_id, purchasing_rows, today_istanbul, tr_sort_key
 from .units import UNIT_CHOICES, UNITS
 
 User = get_user_model()
@@ -47,7 +47,7 @@ def _filters(request):
     }
     if not _parse_date(f["tarih"]):
         f["tarih"] = ""
-    if not f["sube"].isdigit():
+    if parse_id(f["sube"]) is None:
         f["sube"] = ""
     if f["durum"] not in Order.Status.values:
         f["durum"] = ""
@@ -83,8 +83,8 @@ def _dashboard_ctx(request, selected=None, rows_only=False):
     f = _filters(request)
     orders = _queue(f)
     selected_id = selected.pk if selected is not None else None
-    if selected_id is None and request.GET.get("siparis", "").isdigit():
-        selected_id = int(request.GET["siparis"])
+    if selected_id is None:
+        selected_id = parse_id(request.GET.get("siparis", ""))  # "²" gibi değerler 500 vermesin
     if selected_id is None and orders and f["liste"] == "bekleyen" and "bos" not in request.GET:
         selected_id = orders[0].pk  # sayfa açılınca sıradaki ilk sipariş hazır gelsin
     base_qs = {k: v for k, v in f.items() if v and not (k == "liste" and v == "bekleyen")}
@@ -261,7 +261,7 @@ def branch_list(request):
 def _decide_signup(request):
     branch = get_object_or_404(
         Branch.objects.select_for_update().select_related("user"),
-        pk=request.POST.get("branch"), awaiting_approval=True,
+        pk=parse_id(request.POST.get("branch")), awaiting_approval=True,
     )
     if request.POST["action"] == "approve":
         branch.awaiting_approval = False
@@ -287,10 +287,10 @@ def branch_detail(request, pk):
         action = request.POST.get("action")
         user = branch.user
         if action == "rename":
-            name = request.POST.get("name", "").strip()
+            name = clean_name(request.POST.get("name", ""))
             if not name:
                 errors.append("Müşteri adını girin.")
-            elif Branch.objects.exclude(pk=branch.pk).filter(name__iexact=name).exists():
+            elif name_taken(name, exclude_pk=branch.pk):
                 errors.append("Bu adla bir müşteri zaten var.")
             else:
                 branch.name = name
@@ -417,7 +417,7 @@ def catalog_edit(request, pk):
                 messages.success(request, f"{len(items)} ürün listenin sonuna eklendi.")
                 return redirect("yonetim_katalog", pk=branch.pk)
         elif action == "restore":
-            item = get_object_or_404(CatalogItem, pk=request.POST.get("item"), branch=branch)
+            item = get_object_or_404(CatalogItem, pk=parse_id(request.POST.get("item")), branch=branch)
             item.is_active = True
             item.save(update_fields=["is_active"])
             messages.success(request, f"“{item.display_name}” listeye geri alındı.")
@@ -496,9 +496,9 @@ def _save_catalog(request, branch):
         if (it.display_name, it.unit, it.unit_confirmed) != (name, unit, confirmed):  # yalnızca değişen satır
             it.display_name, it.unit, it.unit_confirmed = name, unit, confirmed
             it.save(update_fields=["display_name", "unit", "unit_confirmed"])
-        prod = p.get(f"product_{it.pk}", "")
-        if prod.isdigit() and int(prod) != it.product_id and int(prod) in product_ids:
-            map_item_to_product(it, Product.objects.get(pk=int(prod)))
+        prod = parse_id(p.get(f"product_{it.pk}", ""))
+        if prod is not None and prod != it.product_id and prod in product_ids:
+            map_item_to_product(it, Product.objects.get(pk=prod))
         positions.append((pos, it.position, it.pk))
     if errors:
         transaction.set_rollback(True)

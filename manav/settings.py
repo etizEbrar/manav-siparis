@@ -105,6 +105,21 @@ DATABASES = {
     else {"ENGINE": "django.db.backends.sqlite3", "NAME": BASE_DIR / "db.sqlite3", "OPTIONS": {"timeout": 20}}
 }
 
+# Giriş kilidi ve kayıt sınırı sayaçları önbellekte tutulur. Sunucuda gunicorn birden çok işçiyle
+# çalışır; her işçinin ayrı bellek önbelleği olsaydı sınırlar işçi sayısıyla katlanır, her yeniden
+# başlatmada sıfırlanırdı. Bu yüzden sunucuda (DATABASE_URL varken) ortak bir veritabanı tablosu
+# kullanılır. Tabloyu "python manage.py createcachetable" kurar (render.yaml her açılışta çalıştırır).
+if DATABASE_URL:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.db.DatabaseCache",
+            "LOCATION": "manav_onbellek",
+            # Varsayılan 300 kayıt dolunca sayaçlar silinmeye başlar; çok sayıda farklı adla deneme
+            # yapan biri kendi kilidini böyle sildiremesin.
+            "OPTIONS": {"MAX_ENTRIES": 20000},
+        }
+    }
+
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator", "OPTIONS": {"min_length": 8}},
@@ -148,8 +163,17 @@ if not DEBUG:
     CSRF_COOKIE_SECURE = True
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
     SECURE_SSL_REDIRECT = os.environ.get("DJANGO_SSL_REDIRECT", "1") == "1"
-    SECURE_HSTS_SECONDS = int(os.environ.get("DJANGO_HSTS_SECONDS", "0"))
+    # HSTS: tarayıcı bu adresi bir yıl boyunca yalnızca HTTPS ile açar (oturum çerezleri zaten yalnızca
+    # HTTPS'te çalışır, yani site HTTP ile hiç kullanılamaz). Alt alan adları ve "preload" bilinçli
+    # olarak kapalı: ikisi de aynı alan adındaki başka siteleri etkiler, geri alınmaları aylar sürer.
+    # Kapatmak için DJANGO_HSTS_SECONDS=0.
+    SECURE_HSTS_SECONDS = int(os.environ.get("DJANGO_HSTS_SECONDS", str(365 * 24 * 60 * 60)))
     SECURE_CONTENT_TYPE_NOSNIFF = True
+
+SILENCED_SYSTEM_CHECKS = [
+    "security.W005",  # HSTS alt alan adları: bilinçli olarak kapalı (yukarıya bakın)
+    "security.W021",  # HSTS preload: bilinçli olarak kapalı
+]
 
 LOGGING = {
     "version": 1,

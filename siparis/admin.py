@@ -1,8 +1,13 @@
 from django.contrib import admin
 
+from .access import staff_required
 from .models import Branch, CatalogItem, Order, OrderLine, Product
 
 admin.site.site_header = "Manav sipariş – teknik yönetim"
+# Teknik yönetimin kendi giriş formunda hatalı deneme kilidi yok; yönetici şifresi orada sınırsız
+# denenebiliyordu. Giriş /giris/ üzerinden yapılır (5 hatalı denemede 15 dk kilit). Giriş yapmış
+# manav yöneticisi doğrudan panele geçer, müşteri hesabı "Erişim yok" sayfası görür.
+admin.site.login = staff_required(admin.site.login)
 
 
 class LineInline(admin.TabularInline):

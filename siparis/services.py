@@ -17,6 +17,15 @@ from .units import QuantityError, format_quantity, input_value, parse_quantity, 
 
 MAX_DAYS_AHEAD = 60
 _KEY_RE = re.compile(r"^[A-Za-z0-9-]{8,64}$")
+_ID_RE = re.compile(r"[0-9]{1,18}")
+# Excel'in ve PostgreSQL'in kabul etmediği kontrol karakterleri (sekme ve satır sonu kalır).
+_CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def parse_id(raw) -> int | None:
+    """Formdan ya da adresten gelen kimlik; yalnızca ASCII rakam. "²" str.isdigit() için rakamdır
+    ama int() çeviremez, çok uzun bir sayı da int()'te hata verir: ikisi de 500 hatasıydı."""
+    return int(raw) if isinstance(raw, str) and _ID_RE.fullmatch(raw) else None
 
 
 def today_istanbul() -> date:
@@ -67,9 +76,9 @@ def parse_order_post(branch: Branch, data) -> OrderFormResult:
     active_ids = {item.pk for item in items}
     posted_ids = []
     for key, value in data.items():
-        if key.startswith("q_") and key[2:].isdigit() and (value or "").strip() not in ("", "0"):
-            if int(key[2:]) not in active_ids:
-                posted_ids.append(int(key[2:]))
+        item_id = parse_id(key[2:]) if key.startswith("q_") else None
+        if item_id is not None and (value or "").strip() not in ("", "0") and item_id not in active_ids:
+            posted_ids.append(item_id)
     if posted_ids:
         gone = list(branch.items.filter(pk__in=posted_ids, is_active=False).values_list("display_name", flat=True))
         if gone:
@@ -95,7 +104,7 @@ def parse_order_post(branch: Branch, data) -> OrderFormResult:
             else:
                 res.delivery_date = d
 
-    res.note = (data.get("note") or "").strip()[:1000]
+    res.note = _CONTROL_RE.sub("", data.get("note") or "").strip()[:1000]
     if not res.lines and not res.errors:
         res.general_errors.append("En az bir ürün için miktar girin.")
 

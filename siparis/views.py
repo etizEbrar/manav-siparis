@@ -1,3 +1,7 @@
+import hashlib
+import time
+import unicodedata
+
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.views import LoginView
@@ -19,9 +23,38 @@ def yonlendir(request):
     return redirect("siparis_yeni")
 
 
+def _attempts(key):
+    """Penceredeki deneme sayısı (bkz. _count_attempt)."""
+    v = cache.get(key)
+    return v[0] if isinstance(v, tuple) and v[1] > time.time() else 0
+
+
+def _count_attempt(key, seconds):
+    """Deneme sayacını bir artırır. Pencere ilk denemeyle başlar; sonraki denemeler uzatmaz.
+
+    Sayı, pencerenin bitiş anıyla birlikte saklanır: veritabanı önbelleğinde cache.incr()
+    anahtarın süresini varsayılan 5 dakikaya çektiği için 15 dakikalık kilit 5 dakikaya inerdi.
+    """
+    now = time.time()
+    count, until = 0, now + seconds
+    v = cache.get(key)
+    if isinstance(v, tuple) and v[1] > now:
+        count, until = v
+    cache.set(key, (count + 1, until), int(until - now) + 1)
+
+
 def _fail_key(request, username):
-    ip = request.META.get("REMOTE_ADDR", "")
-    return f"giris-hata:{ip}:{(username or '').strip().lower()[:150]}"
+    """Kilit anahtarı: IP + giriş formunun sadeleştirdiği kullanıcı adı.
+
+    Giriş formu adı kırpar ve NFKC ile sadeleştirir ("ｆisekhane", "𝐟isekhane" → "fisekhane").
+    Anahtar aynısını yapmazsa bu yazımların her biri ayrı sayaç alır ve kilit aşılır.
+    Ad özetlenir: anahtar kısa kalır, NUL gibi karakterler veritabanı önbelleğine gitmez.
+    """
+    name = (username or "").strip()
+    if len(name) <= 150:  # Django da daha uzun adı sadeleştirmez; böyle bir adla giriş olmaz.
+        name = unicodedata.normalize("NFKC", name)
+    digest = hashlib.sha256(name.lower().encode("utf-8", "replace")).hexdigest()[:32]
+    return f"giris-hata:{request.META.get('REMOTE_ADDR', '')}:{digest}"
 
 
 class GirisView(LoginView):
@@ -34,7 +67,7 @@ class GirisView(LoginView):
 
     def post(self, request, *args, **kwargs):
         key = _fail_key(request, request.POST.get("username"))
-        if (cache.get(key) or 0) >= LOGIN_FAIL_LIMIT:
+        if _attempts(key) >= LOGIN_FAIL_LIMIT:
             # Bağlanmamış form: kilitliyken şifre hiç denenmez (doğru olup olmadığı da sızmaz).
             form = self.get_form_class()(request=request, initial={"username": request.POST.get("username", "")})
             ctx = self.get_context_data(form=form, locked=True)
@@ -42,8 +75,10 @@ class GirisView(LoginView):
         return super().post(request, *args, **kwargs)
 
     def form_invalid(self, form):
-        username = self.request.POST.get("username", "")
-        password = self.request.POST.get("password", "")
+        # Formun doğruladığı değerler: ham POST değeri NUL içerebilir (PostgreSQL sorgusu hata
+        # verir) ve kimlik doğrulamada kullanılan (NFKC ile sadeleşmiş) addan farklı olabilir.
+        username = form.cleaned_data.get("username") or ""
+        password = form.cleaned_data.get("password") or ""
         # Şifre doğru ama hesap kapalıysa nedenini söyle (onay bekliyor / kapatıldı).
         # Yalnızca doğru şifreyi bilen kişi bu mesajı görür; hatalı deneme sayılmaz.
         user = get_user_model().objects.filter(username=username).select_related("branch").first() if username else None
@@ -56,11 +91,7 @@ class GirisView(LoginView):
             form.errors.pop("__all__", None)
             form.add_error(None, msg)
             return self.render_to_response(self.get_context_data(form=form))
-        key = _fail_key(self.request, username)
-        try:
-            cache.incr(key)
-        except ValueError:
-            cache.set(key, 1, LOGIN_LOCK_SECONDS)
+        _count_attempt(_fail_key(self.request, self.request.POST.get("username")), LOGIN_LOCK_SECONDS)
         return super().form_invalid(form)
 
     def form_valid(self, form):
@@ -89,7 +120,7 @@ def kayit(request):
         data, errors = check_customer(form["name"], form["phone"], form["username"], request.POST.get("password", ""))
         if "name" in errors and errors["name"].startswith("Bu adla"):
             errors["name"] += " Daha önce kayıt olduysanız giriş yapın ya da manavı arayın."
-        if (cache.get(ip_key) or 0) >= REGISTER_LIMIT_PER_HOUR:
+        if _attempts(ip_key) >= REGISTER_LIMIT_PER_HOUR:
             errors["genel"] = "Çok fazla kayıt denemesi yapıldı. Lütfen bir saat sonra tekrar deneyin ya da manavınızı arayın."
         if not errors:
             try:
@@ -97,9 +128,6 @@ def kayit(request):
             except IntegrityError:
                 errors["genel"] = "Bu ad ya da kullanıcı adı az önce alındı. Lütfen başka bir tane deneyin."
             else:
-                try:
-                    cache.incr(ip_key)
-                except ValueError:
-                    cache.set(ip_key, 1, 60 * 60)
+                _count_attempt(ip_key, 60 * 60)
                 return render(request, "registration/kayit_tamam.html", {"username": data["username"], "name": data["name"]})
     return render(request, "registration/kayit.html", {"form": form, "errors": errors}, status=400 if errors else 200)
