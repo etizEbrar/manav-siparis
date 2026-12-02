@@ -16,6 +16,7 @@ from .services import (
     build_repeat_draft,
     create_order_idempotent,
     new_key,
+    parse_id,
     parse_order_post,
     today_istanbul,
 )
@@ -69,10 +70,10 @@ def order_new(request):
     step = request.POST.get("step", "review")
     res = parse_order_post(branch, request.POST)
     repeated_from = None
-    rf = request.POST.get("repeated_from", "")
-    if rf.isdigit():
+    rf = parse_id(request.POST.get("repeated_from", ""))
+    if rf is not None:
         # Yalnızca bu şubenin kendi siparişi kaynak olabilir.
-        repeated_from = Order.objects.filter(pk=int(rf), branch=branch).first()
+        repeated_from = Order.objects.filter(pk=rf, branch=branch).first()
     wants_json = "application/json" in request.headers.get("Accept", "")
 
     def form_again(show_errors=True, status=200):

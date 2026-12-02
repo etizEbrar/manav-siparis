@@ -107,8 +107,10 @@ Kalıcı kullanım için `render.yaml` içindeki `plan: free` satırlarını `pl
 
 Başka bir sunucuda: `.env.example` dosyasındaki değişkenleri ayarlayın (`DATABASE_URL`, `DJANGO_SECRET_KEY`,
 `DJANGO_ALLOWED_HOSTS`, `DJANGO_CSRF_TRUSTED_ORIGINS`), sonra
-`python manage.py migrate && python manage.py collectstatic --noinput` ve
-`gunicorn manav.wsgi:application` ile HTTPS arkasında çalıştırın.
+`python manage.py migrate && python manage.py createcachetable && python manage.py collectstatic --noinput` ve
+`gunicorn manav.wsgi:application` ile HTTPS arkasında çalıştırın. (`createcachetable`, giriş kilidi ve kayıt
+sınırı sayaçlarının tüm gunicorn işçileri arasında ortak tutulduğu tabloyu kurar; yoksa giriş ve kayıt hata verir.)
+Sunucuda tarayıcıya bir yıllık HSTS bildirilir (yalnızca HTTPS); kapatmak için `DJANGO_HSTS_SECONDS=0`.
 
 ## Kurallar özeti
 

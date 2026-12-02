@@ -8,6 +8,7 @@ from django.http import HttpResponse
 from django.utils import timezone
 from django.utils.formats import date_format
 from openpyxl import Workbook
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Alignment, Border, Font, Side
 from openpyxl.worksheet.page import PageMargins
 
@@ -25,6 +26,10 @@ def _safe_text(cell):
 
 
 def _cell(ws, row, column, value):
+    if isinstance(value, str):
+        # Excel'in kabul etmediği kontrol karakterleri (ör. notta \x01) atılır; yoksa openpyxl hata
+        # verir ve o günün bütün fiş/satın alma dosyaları indirilemezdi.
+        value = ILLEGAL_CHARACTERS_RE.sub("", value)
     return _safe_text(ws.cell(row=row, column=column, value=value))
 BOX = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
 

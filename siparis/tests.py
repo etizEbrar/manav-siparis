@@ -707,3 +707,209 @@ class DeleteCustomerTests(Base):
         r = self.c_sushi.post(reverse("yonetim_sube", args=[self.fis.pk]), {"action": "delete"})
         self.assertEqual(r.status_code, 403)
         self.assertTrue(Branch.objects.filter(pk=self.fis.pk).exists())
+
+
+class SecurityAgentTests(Base):
+    """Güvenlik denetiminde bulunan sorunların gerileme testleri."""
+
+    def setUp(self):
+        super().setUp()
+        from django.core.cache import cache
+        cache.clear()
+
+    # --- Giriş kilidi ----------------------------------------------------------
+
+    def test_lockout_cannot_be_bypassed_with_unicode_lookalike_usernames(self):
+        c = Client()
+        for _ in range(5):
+            c.post(reverse("giris"), {"username": "fisekhane", "password": "yanlis-sifre"})
+        # Giriş formu adı kırpıp NFKC ile sadeleştirir: bu yazımların hepsi "fisekhane" hesabına
+        # girer, o yüzden hepsi aynı kilide takılmalı (önceden her biri ayrı sayaç alıyordu).
+        for variant in ("ｆｉｓｅｋｈａｎｅ", "𝐟𝐢sekhane", " fisekhane "):
+            r = c.post(reverse("giris"), {"username": variant, "password": PASSWORD})
+            self.assertEqual(r.status_code, 429, variant)
+        self.assertNotIn("_auth_user_id", c.session)
+
+    def test_lockout_window_starts_at_first_failure(self):
+        from types import SimpleNamespace
+        from unittest import mock
+
+        start = timezone.now().timestamp()
+        now = [start]
+        with mock.patch("siparis.views.time", SimpleNamespace(time=lambda: now[0])):
+            c = Client()
+            for minute in (0, 1, 2, 3, 10):  # sonraki hatalar pencereyi uzatmaz
+                now[0] = start + minute * 60
+                c.post(reverse("giris"), {"username": "fisekhane", "password": "yanlis-sifre"})
+            now[0] = start + 11 * 60
+            self.assertEqual(c.post(reverse("giris"), {"username": "fisekhane", "password": PASSWORD}).status_code, 429)
+            now[0] = start + 16 * 60
+            self.assertEqual(c.post(reverse("giris"), {"username": "fisekhane", "password": PASSWORD}).status_code, 302)
+
+    def test_lockout_lasts_15_minutes_with_database_cache(self):
+        from datetime import timezone as dt_timezone
+
+        from django.db import connection
+        from django.test import override_settings
+
+        db_cache = {"default": {"BACKEND": "django.core.cache.backends.db.DatabaseCache", "LOCATION": "guvenlik_test_onbellek"}}
+        with override_settings(CACHES=db_cache):
+            call_command("createcachetable", verbosity=0)
+            c = Client()
+            for _ in range(5):
+                c.post(reverse("giris"), {"username": "fisekhane", "password": "yanlis-sifre"})
+            self.assertEqual(c.post(reverse("giris"), {"username": "fisekhane", "password": PASSWORD}).status_code, 429)
+            with connection.cursor() as cur:
+                cur.execute("SELECT expires FROM guvenlik_test_onbellek")
+                expires = [e if timezone.is_aware(e) else e.replace(tzinfo=dt_timezone.utc) for (e,) in cur.fetchall()]
+        # Bu önbellekte cache.incr() süreyi 5 dakikaya çekiyordu; kilit 15 dakika sürmeli.
+        self.assertEqual(len(expires), 1)
+        self.assertGreater(expires[0], timezone.now() + timedelta(minutes=14))
+
+    def test_django_admin_login_form_is_not_a_lockout_bypass(self):
+        anon = Client()
+        r = anon.post("/django-yonetim/login/?next=/django-yonetim/", {"username": "manav", "password": PASSWORD})
+        self.assertEqual(r.status_code, 302)
+        self.assertTrue(r["Location"].startswith(reverse("giris") + "?next="))
+        self.assertNotIn("_auth_user_id", anon.session)  # şifre hiç denenmedi
+        r = anon.get("/django-yonetim/", follow=True)
+        self.assertEqual(r.request["PATH_INFO"], reverse("giris"))
+        # Müşteri hesabı yönlendirme döngüsüne girmez, "Erişim yok" görür.
+        self.assertEqual(self.c_fis.get("/django-yonetim/", follow=True).status_code, 403)
+        # Manav kilitli /giris/ formundan girip teknik panele geçer.
+        c = Client()
+        r = c.post(reverse("giris"), {"username": "manav", "password": PASSWORD, "next": "/django-yonetim/"}, follow=True)
+        self.assertEqual((r.status_code, r.request["PATH_INFO"]), (200, "/django-yonetim/"))
+
+    def test_null_bytes_never_reach_the_database(self):
+        # PostgreSQL NUL içeren metni reddeder: giriş ve kayıt formu herkese açık 500 hatası veriyordu.
+        r = Client().post(reverse("giris"), {"username": "fis\x00ekhane", "password": "yanlis-sifre"})
+        self.assertEqual(r.status_code, 200)
+        r = Client().post(reverse("kayit"), {"name": "Boş\x00luk", "phone": "0532 123 45 67", "username": "bosluk", "password": "Lahana-2026"})
+        self.assertContains(r, "Kaydınız alındı")
+        self.assertEqual(Branch.objects.get(user__username="bosluk").name, "Boşluk")
+
+    # --- Excel ---------------------------------------------------------------
+
+    def test_excel_exports_survive_control_characters(self):
+        self.submit(self.c_fis, {self.item(self.fis, "Patates"): "4"}, self.key(self.c_fis), note="Kapı\x01 zili\x07 bozuk\x00")
+        order = Order.objects.get()
+        self.assertEqual(order.note, "Kapı zili bozuk")  # kontrol karakterleri kaydedilmez
+        # Eski kayıtlarda (ya da teknik panelden yazılmış) kontrol karakteri olsa da dosyalar oluşmalı.
+        Order.objects.filter(pk=order.pk).update(note="Eski\x02 not", branch_name="Fişek\x1bhane")
+        order.lines.update(product_name="Pata\x0btes")
+        d = self.tomorrow.isoformat()
+        expected = {
+            f"/yonetim/siparis/{order.pk}/excel/": {"FİŞEKHANE", "Patates", "Not: Eski not"},
+            f"/yonetim/fisler/excel/?tarih={d}": {"FİŞEKHANE", "Patates", "Not: Eski not"},
+            f"/yonetim/satin-alma/excel/?tarih={d}": {"Fişekhane: 4 kg"},
+        }
+        for url, texts in expected.items():
+            r = self.c_admin.get(url)
+            self.assertEqual(r.status_code, 200, url)
+            values = {c.value for row in load_workbook(BytesIO(r.content)).active.iter_rows() for c in row}
+            self.assertTrue(texts <= values, (url, texts - values))
+
+    # --- Benzer restoran adları ------------------------------------------------
+
+    def test_lookalike_restaurant_names_are_rejected(self):
+        # Fişte ad büyük harfle basılır: "FİŞEKHANE" ile "Fişekhane" kâğıtta ayırt edilemez.
+        for i, name in enumerate(["FİŞEKHANE", "fisekhane", "Fişekhane​", "Fişek-hane", "NİŞANTAŞI SUSHİCO"]):
+            r = Client().post(reverse("kayit"), {"name": name, "phone": "0532 123 45 67", "username": f"sahte{i}", "password": "Lahana-2026"})
+            self.assertContains(r, "Bu adla kayıtlı bir restoran var", status_code=400, msg_prefix=repr(name))
+        self.assertEqual(Branch.objects.count(), 2)
+        # Görünmeyen karakterler (sıfır genişlikli boşluk, yön çeviren işaret) ve kontrol karakterleri atılır.
+        r = Client().post(reverse("kayit"), {"name": "Yeni​‮ Lokanta\x01", "phone": "0532 123 45 67", "username": "yeni", "password": "Lahana-2026"})
+        self.assertContains(r, "Kaydınız alındı")
+        self.assertEqual(Branch.objects.get(user__username="yeni").name, "Yeni Lokanta")
+        # Yönetici de başka bir müşteriye benzeyen ad veremez; kendi adının yazımını değiştirebilir.
+        url = reverse("yonetim_sube", args=[self.sushi.pk])
+        self.assertContains(self.c_admin.post(url, {"action": "rename", "name": "FİŞEKHANE"}), "Bu adla bir müşteri zaten var.")
+        self.assertEqual(self.c_admin.post(url, {"action": "rename", "name": "NİŞANTAŞI  SUSHİCO\x00"}).status_code, 302)
+        self.sushi.refresh_from_db()
+        self.assertEqual(self.sushi.name, "NİŞANTAŞI SUSHİCO")
+
+    # --- Beklenmedik kimlikler -------------------------------------------------
+
+    def test_odd_ids_do_not_cause_server_errors(self):
+        # "²" str.isdigit() için rakamdır ama int() çeviremez; çok uzun sayılar da int()'te hata verir.
+        patates = self.item(self.fis, "Patates")
+        key = self.key(self.c_fis)
+        for extra in ({"q_²": "5"}, {"repeated_from": "²"}, {"repeated_from": "9" * 5000}):
+            self.assertEqual(self.submit(self.c_fis, {patates: "1"}, key, step="review", **extra).status_code, 200, extra)
+        for url in ("/yonetim/?siparis=²", "/yonetim/?sube=²", "/yonetim/siparis-satirlari/?siparis=" + "9" * 5000):
+            self.assertEqual(self.c_admin.get(url).status_code, 200, url[:40])
+        self.assertEqual(self.c_admin.post(reverse("yonetim_subeler"), {"action": "approve", "branch": "abc"}).status_code, 404)
+        r = self.c_admin.post(reverse("yonetim_katalog", args=[self.fis.pk]), {"action": "restore", "item": "²"})
+        self.assertEqual(r.status_code, 404)
+
+    # --- CSRF (koruma yerinde; gerilemeye karşı) --------------------------------
+
+    def test_csrf_is_enforced_on_every_state_changing_endpoint(self):
+        from .models import Product
+
+        patates = self.item(self.fis, "Patates")
+        self.submit(self.c_fis, {patates: "4"}, self.key(self.c_fis))
+        order = Order.objects.get()
+        new_order = {"idempotency_key": "b" * 32, "delivery_date": self.tomorrow.isoformat(), "step": "submit", f"q_{patates.pk}": "1"}
+        posts = [
+            (None, reverse("giris"), {"username": "fisekhane", "password": PASSWORD}),
+            (None, reverse("kayit"), {"name": "Yeni", "phone": "05321234567", "username": "yeni", "password": "Lahana-2026"}),
+            (self.fis.user, reverse("cikis"), {}),
+            (self.fis.user, reverse("siparis_yeni"), new_order),
+            (self.admin, reverse("yonetim_siparis_durum", args=[order.pk]), {"status": "teslim"}),
+            (self.admin, reverse("yonetim_subeler"), {"name": "Yeni", "username": "yeni", "password": PASSWORD}),
+            (self.admin, reverse("yonetim_sube", args=[self.sushi.pk]), {"action": "delete"}),
+            (self.admin, reverse("yonetim_katalog", args=[self.sushi.pk]), {"action": "add", "bulk": "Zehir"}),
+            (self.admin, reverse("yonetim_urunler"), {"action": "add", "lines": "Zehir"}),
+        ]
+        for user, url, data in posts:
+            c = Client(enforce_csrf_checks=True)
+            if user:
+                c.force_login(user)
+            self.assertEqual(c.post(url, data).status_code, 403, url)
+        order.refresh_from_db()
+        self.assertEqual((order.status, Order.objects.count()), ("yeni", 1))
+        self.assertTrue(Branch.objects.filter(pk=self.sushi.pk).exists())
+        self.assertFalse(Branch.objects.filter(name="Yeni").exists())
+        self.assertFalse(Product.objects.filter(name="Zehir").exists())
+
+    # --- Üretim ayarları ve hata sayfaları ----------------------------------------
+
+    def test_production_settings_pass_deploy_check(self):
+        import os
+        import secrets
+        import subprocess
+        import sys
+        import tempfile
+        from pathlib import Path
+
+        from django.conf import settings
+
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("DJANGO_", "DATABASE_URL", "RENDER"))}
+        env.update(
+            DATABASE_URL=f"sqlite:///{Path(tempfile.gettempdir()) / 'manav-deploy-check.sqlite3'}",
+            DJANGO_SECRET_KEY=secrets.token_urlsafe(50), DJANGO_ALLOWED_HOSTS="example.com",
+        )
+        run = lambda *args: subprocess.run([sys.executable, *args], cwd=settings.BASE_DIR, env=env, capture_output=True, text=True)
+        r = run("manage.py", "check", "--deploy", "--fail-level", "WARNING")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        r = run("-c", "import os, django; os.environ['DJANGO_SETTINGS_MODULE'] = 'manav.settings'; django.setup(); "
+                      "from django.conf import settings as s; print(s.DEBUG, s.SECURE_HSTS_SECONDS, s.CACHES['default']['BACKEND'])")
+        self.assertEqual(r.stdout.split(), ["False", "31536000", "django.core.cache.backends.db.DatabaseCache"], r.stderr)
+        # Ortak sayaç tablosu sunucu her açıldığında, gunicorn başlamadan kurulmalı.
+        start = (Path(settings.BASE_DIR) / "render.yaml").read_text()
+        self.assertLess(start.index("createcachetable"), start.index("gunicorn"))
+
+    def test_error_pages_are_turkish(self):
+        from django.core.exceptions import SuspiciousOperation
+        from django.test import RequestFactory
+        from django.views import defaults
+
+        req = RequestFactory().get("/")
+        r = defaults.server_error(req)
+        self.assertEqual(r.status_code, 500)
+        self.assertIn("Bir sorun oluştu", r.content.decode())
+        r = defaults.bad_request(req, SuspiciousOperation())
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("İstek anlaşılamadı", r.content.decode())

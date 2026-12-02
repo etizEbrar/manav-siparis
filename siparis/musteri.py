@@ -1,6 +1,7 @@
 """Müşteri (restoran) hesabı: kayıt formu ve yönetici formu aynı kuralları kullanır."""
 
 import re
+import unicodedata
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
@@ -10,8 +11,29 @@ from django.utils import timezone
 
 from .catalog import give_standard_list
 from .models import Branch
+from .units import normalize_name
 
 USERNAME_RE = re.compile(r"^[a-z0-9._-]{3,30}$")
+
+
+def clean_name(raw: str) -> str:
+    """Restoran adı: kontrol ve görünmeyen biçim karakterleri (NUL, sıfır genişlikli boşluk, yazı
+    yönünü çeviren işaretler…) atılır, boşluklar sadeleşir. Bunlar başka bir restoranla aynı
+    görünen bir ad yazmaya, Excel dosyasını bozmaya ya da veritabanı hatasına yol açıyordu."""
+    s = "".join(c for c in raw or "" if c.isspace() or unicodedata.category(c) not in ("Cc", "Cf"))
+    return re.sub(r"\s+", " ", s).strip()[:120]
+
+
+def name_key(name: str) -> str:
+    """Benzer ad denetimi: büyük/küçük harf, Türkçe harf, şapka, boşluk ve noktalama farkı yok
+    sayılır ("FİŞEKHANE", "fisekhane", "Fişek-hane" aynı ad sayılır). Fişte ad büyük harfle
+    basıldığı için bunlar kâğıtta birbirinden ayırt edilemez."""
+    return normalize_name(unicodedata.normalize("NFKD", name)) or unicodedata.normalize("NFKC", name).casefold()
+
+
+def name_taken(name: str, *, exclude_pk=None) -> bool:
+    key = name_key(name)
+    return any(name_key(n) == key for n in Branch.objects.exclude(pk=exclude_pk).values_list("name", flat=True))
 
 
 def normalize_username(raw: str) -> str:
@@ -33,10 +55,10 @@ def normalize_phone(raw: str) -> str:
 def check_customer(name, phone, username_raw, password, *, phone_required=True):
     """Dönüş: (temizlenmiş veriler, {alan: hata})."""
     errors = {}
-    name = re.sub(r"\s+", " ", (name or "").strip())[:120]
+    name = clean_name(name)
     if not name:
         errors["name"] = "Restoranın adını yazın."
-    elif Branch.objects.filter(name__iexact=name).exists():
+    elif name_taken(name):
         errors["name"] = "Bu adla kayıtlı bir restoran var."
     phone = normalize_phone(phone)
     if phone_required or phone:
