@@ -31,8 +31,11 @@ def canonical_username(raw):
     yazdığında da girebilsin. Yazılan ad aynen kayıtlıysa (ör. yönetici) dokunulmaz.
     """
     raw = (raw or "").strip()
+    if not raw or "\x00" in raw or len(raw) > 150:
+        # Form bunları zaten reddeder; NUL'lu ad PostgreSQL sorgusunda 500 hatası verirdi.
+        return raw
     User = get_user_model()
-    if raw and not User.objects.filter(username=raw).exists():
+    if not User.objects.filter(username=raw).exists():
         norm = normalize_username(raw)
         if norm != raw and User.objects.filter(username=norm).exists():
             return norm
