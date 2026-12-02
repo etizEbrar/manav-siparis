@@ -8,6 +8,8 @@
 Siparişler ad/birim kopyası sakladığı için liste değişiklikleri eski siparişleri değiştirmez.
 """
 
+from collections import defaultdict
+
 from django.db import transaction
 from django.db.models import Max
 
@@ -66,26 +68,44 @@ def give_standard_list(branch: Branch):
     )
 
 
-def _push(product: Product, *, activate=False):
-    """Ortak ürünü tüm müşterilere yansıtır."""
-    for branch in Branch.objects.all():
-        item = branch.items.filter(product=product).first()
-        if item is None:
-            if product.in_standard_list:
-                CatalogItem.objects.create(
-                    branch=branch, display_name=product.name, unit=product.unit,
-                    position=product.position, product=product,
-                )
-            continue
-        item.display_name = product.name
-        item.unit = product.unit
-        item.position = product.position
-        item.unit_confirmed = True
-        if not product.in_standard_list:
-            item.is_active = False
-        elif activate:
-            item.is_active = True
-        item.save()
+def _push(products, *, activate=False):
+    """Ortak ürün(ler)i tüm müşterilere yansıtır.
+
+    Her müşteride ürünün (sıraya göre) ilk satırı ortak ürünün adını, birimini ve sırasını alır;
+    ürün ortak listeden çıktıysa gizlenir. Satırı olmayan müşteriye, ürün ortak listedeyse eklenir.
+    Müşteri başına değil ürün başına tek sorgu: 50 ürün x 35 müşteri binlerce sorgu sürmesin.
+    """
+    products = [products] if isinstance(products, Product) else list(products)
+    if not products:
+        return
+    first, extra = {}, defaultdict(list)  # (ürün, müşteri) -> ilk satır; ürün -> diğer satırlar
+    for pk, product_id, branch_id in (
+        CatalogItem.objects.filter(product__in=products)
+        .order_by("product_id", "branch_id", "position", "id")
+        .values_list("pk", "product_id", "branch_id")
+    ):
+        if (product_id, branch_id) in first:
+            extra[product_id].append(pk)  # aynı ürüne bağlanmış müşteriye özel satır: dokunulmaz
+        else:
+            first[(product_id, branch_id)] = pk
+    has_items = {product_id for product_id, _ in first}
+    branch_ids = list(Branch.objects.values_list("pk", flat=True)) if any(p.in_standard_list for p in products) else []
+    new_items = []
+    for p in products:
+        if p.pk in has_items:
+            changes = {"display_name": p.name, "unit": p.unit, "position": p.position, "unit_confirmed": True}
+            if not p.in_standard_list:
+                changes["is_active"] = False
+            elif activate:
+                changes["is_active"] = True
+            CatalogItem.objects.filter(product=p).exclude(pk__in=extra[p.pk]).update(**changes)
+        if p.in_standard_list:
+            new_items += [
+                CatalogItem(branch_id=b, display_name=p.name, unit=p.unit, position=p.position, product=p)
+                for b in branch_ids
+                if (p.pk, b) not in first
+            ]
+    CatalogItem.objects.bulk_create(new_items)
 
 
 def parse_lines(text):
@@ -120,16 +140,16 @@ def add_standard(entries, default_unit="kg"):
     """Ortak listenin sonuna ürün ekler (zaten varsa atlar). Eklenen sayısını döndürür."""
     existing = {normalize_name(p.name): p for p in standard_products()}
     pos = (Product.objects.filter(in_standard_list=True).aggregate(m=Max("position"))["m"] or 0)
-    added = 0
+    added = []
     for name, unit in entries:
         if normalize_name(name) in existing:
             continue
         pos += 1
         p = Product.objects.create(name=name, unit=unit or default_unit, position=pos, in_standard_list=True)
         existing[normalize_name(name)] = p
-        _push(p, activate=True)
-        added += 1
-    return added
+        added.append(p)
+    _push(added, activate=True)
+    return len(added)
 
 
 @transaction.atomic
@@ -145,7 +165,18 @@ def update_standard(product: Product, *, name=None, unit=None, position=None):
 
 
 @transaction.atomic
-def remove_standard(product: Product):
-    product.in_standard_list = False
-    product.save(update_fields=["in_standard_list"])
-    _push(product)
+def update_standard_many(products):
+    """Adı, birimi ya da sırası değiştirilmiş ortak ürünleri kaydeder ve tüm müşterilere yansıtır."""
+    products = list(products)
+    Product.objects.bulk_update(products, ["name", "unit", "position"])
+    _push(products)
+
+
+@transaction.atomic
+def remove_standard(products):
+    """Ürün(ler)i ortak listeden çıkarır; tüm müşterilerin listesinde gizlenir (eski siparişler kalır)."""
+    products = [products] if isinstance(products, Product) else list(products)
+    Product.objects.filter(pk__in=[p.pk for p in products]).update(in_standard_list=False)
+    for p in products:
+        p.in_standard_list = False
+    _push(products)

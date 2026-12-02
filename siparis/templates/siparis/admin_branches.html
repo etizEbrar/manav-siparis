@@ -55,7 +55,7 @@
       <td>{% if b.user.is_active %}<span class="status status-hazir">Açık</span>{% else %}<span class="status status-kapali">Kapalı</span>{% endif %}</td>
       <td class="muted">{% if b.last_order %}{{ b.last_order|date:"j M H:i" }}{% else %}—{% endif %}</td>
       <td class="num">{{ b.order_count }}</td>
-      <td class="row-actions"><a class="btn btn-sm" href="{% url 'yonetim_sube' b.pk %}">Aç</a></td>
+      <td><div class="row-actions"><a class="btn btn-sm" href="{% url 'yonetim_sube' b.pk %}">Aç</a></div></td>
     </tr>
   {% empty %}<tr><td colspan="6" class="empty-row">Henüz müşteri yok. Yukarıdan ekleyin ya da restoranlar giriş sayfasındaki “Kayıt olun” ile kendileri kayıt olsun.</td></tr>{% endfor %}
   </tbody>

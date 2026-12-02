@@ -1,7 +1,8 @@
 """Manav yönetim ekranları."""
 
+from collections import defaultdict
 from datetime import date, timedelta
-from urllib.parse import urlencode
+from urllib.parse import parse_qsl, urlencode, urlparse
 
 from django.contrib import messages
 from django.contrib.auth import get_user_model
@@ -11,6 +12,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import Count, Max, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
@@ -20,9 +22,9 @@ from .access import staff_required
 from .musteri import check_customer, create_customer
 from .catalog import (
     add_item, add_standard, give_standard_list, map_item_to_product, parse_lines,
-    remove_standard, standard_products, update_standard,
+    remove_standard, standard_products, update_standard_many,
 )
-from .models import Branch, CatalogItem, Order, Product
+from .models import Branch, CatalogItem, Order, OrderLine, Product
 from .services import purchasing_rows, today_istanbul, tr_sort_key
 from .units import UNIT_CHOICES, UNITS
 
@@ -54,7 +56,7 @@ def _filters(request):
 
 def _queue(f):
     """Bekleyenler: ilk gelen en üstte (FIFO). Teslim edilenler: en son teslim edilen üstte."""
-    qs = Order.objects.annotate(line_count=Count("lines"))
+    qs = Order.objects.all()
     if f["sube"]:
         qs = qs.filter(branch_id=int(f["sube"]))
     if f["tarih"]:
@@ -62,36 +64,57 @@ def _queue(f):
     if f["durum"]:
         qs = qs.filter(status=f["durum"])
     if f["liste"] == "teslim":
-        return qs.filter(status=Order.Status.TESLIM).order_by("-status_changed_at", "-id")[:100]
-    return qs.exclude(status=Order.Status.TESLIM).order_by("created_at", "id")[:300]
+        orders = list(qs.filter(status=Order.Status.TESLIM).order_by("-status_changed_at", "-id")[:100])
+    else:
+        orders = list(qs.exclude(status=Order.Status.TESLIM).order_by("created_at", "id")[:300])
+    # Ürün sayısı yalnızca listelenen siparişler için sayılır: tüm geçmişi gruplamak (Count + LIMIT)
+    # teslim edilen sipariş biriktikçe her 10 saniyelik yoklamayı yavaşlatıyordu.
+    counts = dict(
+        OrderLine.objects.filter(order__in=[o.pk for o in orders])
+        .order_by().values("order").annotate(n=Count("id")).values_list("order", "n")
+    )
+    for o in orders:
+        o.line_count = counts.get(o.pk, 0)
+    return orders
 
 
-def _dashboard_ctx(request, selected=None):
+def _dashboard_ctx(request, selected=None, rows_only=False):
+    """rows_only: yoklama yalnızca soldaki listeyi çizer; seçili fiş ve süzgeç seçenekleri gerekmez."""
     f = _filters(request)
-    orders = list(_queue(f))
-    if selected is None and request.GET.get("siparis", "").isdigit():
-        selected = Order.objects.filter(pk=int(request.GET["siparis"])).first()
-    if selected is None and orders and f["liste"] == "bekleyen" and "bos" not in request.GET:
-        selected = orders[0]  # sayfa açılınca sıradaki ilk sipariş hazır gelsin
-    if selected is not None:
-        selected = Order.objects.prefetch_related("lines").get(pk=selected.pk)
-    today = today_istanbul()
+    orders = _queue(f)
+    selected_id = selected.pk if selected is not None else None
+    if selected_id is None and request.GET.get("siparis", "").isdigit():
+        selected_id = int(request.GET["siparis"])
+    if selected_id is None and orders and f["liste"] == "bekleyen" and "bos" not in request.GET:
+        selected_id = orders[0].pk  # sayfa açılınca sıradaki ilk sipariş hazır gelsin
     base_qs = {k: v for k, v in f.items() if v and not (k == "liste" and v == "bekleyen")}
-    return {
+    counts = Order.objects.exclude(status=Order.Status.TESLIM).aggregate(
+        waiting=Count("id"), new=Count("id", filter=Q(status=Order.Status.YENI))
+    )
+    ctx = {
         "orders": orders,
-        "selected": selected,
+        "selected_id": selected_id,
         "filters": f,
         "filter_qs": urlencode(base_qs),
         "filters_on": bool(f["sube"] or f["tarih"] or f["durum"]),
-        "branches": Branch.objects.filter(awaiting_approval=False),
+        "new_count": counts["new"],
+        "waiting_count": counts["waiting"],
+    }
+    if rows_only:
+        return ctx
+    if selected is None and selected_id is not None:
+        selected = Order.objects.prefetch_related("lines").filter(pk=selected_id).first()
+    today = today_istanbul()
+    ctx.update({
+        "selected": selected,
+        "branches": sorted(Branch.objects.filter(awaiting_approval=False), key=lambda b: tr_sort_key(b.name)),
         "statuses": Order.Status.choices,
         "today": today,
         "tomorrow": today + timedelta(days=1),
-        "new_count": Order.objects.filter(status=Order.Status.YENI).count(),
-        "waiting_count": Order.objects.exclude(status=Order.Status.TESLIM).count(),
         "now": timezone.localtime(),
         "pending_signups": Branch.objects.filter(awaiting_approval=True).count(),
-    }
+    })
+    return ctx
 
 
 @staff_required
@@ -102,13 +125,13 @@ def dashboard(request):
 @staff_required
 def dashboard_rows(request):
     """Yoklama (polling) uç noktası: yalnızca soldaki sıra listesini döndürür."""
-    return render(request, "siparis/_admin_order_rows.html", _dashboard_ctx(request))
+    return render(request, "siparis/_admin_order_rows.html", _dashboard_ctx(request, rows_only=True))
 
 
 @staff_required
 def order_slip(request, pk):
     """Bir siparişin fişi: siparişler ekranında o sipariş seçili olarak açılır."""
-    order = get_object_or_404(Order, pk=pk)
+    order = get_object_or_404(Order.objects.prefetch_related("lines"), pk=pk)
     return render(request, "siparis/admin_dashboard.html", _dashboard_ctx(request, selected=order))
 
 
@@ -130,12 +153,20 @@ def order_status(request, pk):
         order.status_changed_at = timezone.now()
         order.save(update_fields=["status", "status_changed_at"])
         if status == Order.Status.TESLIM:
-            messages.success(request, f"{order.branch_name} (No {order.number}) teslim edildi; listeden çıktı.")
+            messages.success(
+                request,
+                f"{order.branch_name} (No {order.number}) teslim edildi; listeden çıktı. Yanlışlıkla bastıysanız "
+                "“Teslim edilenler”den siparişi açıp durumunu geri alabilirsiniz.",
+            )
     nxt = request.POST.get("next", "")
+    if not url_has_allowed_host_and_scheme(nxt, allowed_hosts={request.get_host()}):
+        nxt = ""
     if status == Order.Status.TESLIM:
-        # Teslim edilen sıradan çıkar; sıradaki ilk sipariş açılsın.
-        return redirect("yonetim_panel")
-    if nxt and url_has_allowed_host_and_scheme(nxt, allowed_hosts={request.get_host()}):
+        # Teslim edilen sıradan çıkar; sıradaki ilk sipariş açılsın. Süzgeç açıksa (ör. yalnızca
+        # yarının siparişleri) korunur; yoksa sıradaki, süzgecin dışındaki bir sipariş olurdu.
+        kept = [(k, v) for k, v in parse_qsl(urlparse(nxt).query) if k in ("sube", "tarih", "durum")]
+        return redirect(reverse("yonetim_panel") + (f"?{urlencode(kept)}" if kept else ""))
+    if nxt:
         return redirect(nxt)
     return redirect("yonetim_siparis", pk=order.pk)
 
@@ -192,11 +223,16 @@ def branch_list(request):
     if request.method == "POST" and request.POST.get("action") in ("approve", "reject"):
         return _decide_signup(request)
     pending = Branch.objects.filter(awaiting_approval=True).select_related("user").order_by("created_at")
-    branches = Branch.objects.filter(awaiting_approval=False).select_related("user").annotate(
-        item_count=Count("items", filter=Q(items__is_active=True)),
-        unconfirmed=Count("items", filter=Q(items__is_active=True, items__unit_confirmed=False)),
-        order_count=Count("orders", distinct=True),
-        last_order=Max("orders__created_at"),
+    # Yalnızca tabloda gösterilenler. (Ürün sayılarını da aynı sorguda saymak ürün x sipariş
+    # satırlık bir birleştirme yapıyordu; bir yıllık siparişle sayfa ~0,4 sn sürüyordu.)
+    # GROUP BY'lı sorguda Django modeldeki sıralamayı kullanmaz: liste karışık geliyordu.
+    # Türk alfabesine göre (Ç, C'den sonra; Ş, S'den sonra) burada sıralanır.
+    branches = sorted(
+        Branch.objects.filter(awaiting_approval=False).select_related("user").annotate(
+            order_count=Count("orders"),
+            last_order=Max("orders__created_at"),
+        ),
+        key=lambda b: tr_sort_key(b.name),
     )
     form = {"name": "", "phone": "", "username": "", "password": ""}
     errors = {}
@@ -273,8 +309,8 @@ def branch_detail(request, pk):
                 user.save(update_fields=["password", "is_active"])
                 messages.success(
                     request,
-                    "Şifre kaydedildi ve giriş açıldı." if opened
-                    else "Yeni şifre kaydedildi. Müşteri yeni şifreyle giriş yapmalı.",
+                    ("Şifre kaydedildi ve giriş açıldı." if opened else "Yeni şifre kaydedildi.")
+                    + f" Kullanıcı adı: {user.username} · Şifre: {p1} — bu bilgileri restorana iletin.",
                 )
                 return redirect("yonetim_sube", pk=branch.pk)
         elif action == "activate":
@@ -317,14 +353,19 @@ def branch_detail(request, pk):
 # --- Katalog -----------------------------------------------------------------
 
 def _product_choices():
-    products = list(
-        Product.objects.filter(merged_into__isnull=True)
-        .prefetch_related("catalog_items__branch")
-    )
-    out = []
-    for p in products:
-        used = sorted({ci.branch.name for ci in p.catalog_items.all() if ci.is_active})
-        out.append((p, ", ".join(used)))
+    """Satırlardaki "Ortak ürün" seçenekleri: (ürün, yanında yazacak açıklama).
+
+    Ortak listedeki ürünü herkes kullanır; yanına tüm müşterilerin adını yazmak (her satırın her
+    seçeneğinde 35 ad) sayfayı 2 MB yapıyordu. Onlara "ortak liste" yazılır; müşteriye özel
+    ürünlerin yanında ise onu kullanan müşteriler yazar.
+    """
+    products = list(Product.objects.filter(merged_into__isnull=True))
+    used = defaultdict(set)
+    for product_id, branch_name in CatalogItem.objects.filter(
+        is_active=True, product__in_standard_list=False, product__merged_into__isnull=True
+    ).values_list("product_id", "branch__name"):
+        used[product_id].add(branch_name)
+    out = [(p, "ortak liste" if p.in_standard_list else ", ".join(sorted(used[p.pk]))) for p in products]
     out.sort(key=lambda t: tr_sort_key(t[0].name))
     return out
 
@@ -405,6 +446,9 @@ def catalog_edit(request, pk):
             "products": _product_choices(),
             "errors": errors,
             "unconfirmed": branch.unconfirmed_count(),
+            # Ekleme hatasında yazılanlar kaybolmasın.
+            "bulk_text": request.POST.get("bulk", "") if errors and request.POST.get("action") == "add" else "",
+            "bulk_unit": request.POST.get("default_unit", "kg") if errors and request.POST.get("action") == "add" else "kg",
         },
     )
 
@@ -449,8 +493,9 @@ def _save_catalog(request, branch):
             it.save(update_fields=["is_active"])
             continue
         confirmed = bool(p.get(f"confirm_{it.pk}")) or unit != it.unit
-        it.display_name, it.unit, it.unit_confirmed = name, unit, confirmed
-        it.save(update_fields=["display_name", "unit", "unit_confirmed"])
+        if (it.display_name, it.unit, it.unit_confirmed) != (name, unit, confirmed):  # yalnızca değişen satır
+            it.display_name, it.unit, it.unit_confirmed = name, unit, confirmed
+            it.save(update_fields=["display_name", "unit", "unit_confirmed"])
         prod = p.get(f"product_{it.pk}", "")
         if prod.isdigit() and int(prod) != it.product_id and int(prod) in product_ids:
             map_item_to_product(it, Product.objects.get(pk=int(prod)))
@@ -459,8 +504,9 @@ def _save_catalog(request, branch):
         transaction.set_rollback(True)
         return errors
     positions.sort()
-    for new_pos, (_, _, pk) in enumerate(positions, start=1):
-        CatalogItem.objects.filter(pk=pk).update(position=new_pos)
+    for new_pos, (_, old_pos, pk) in enumerate(positions, start=1):
+        if new_pos != old_pos:
+            CatalogItem.objects.filter(pk=pk).update(position=new_pos)
     return []
 
 
@@ -487,27 +533,33 @@ def products(request):
                 messages.success(request, msg)
                 return redirect("yonetim_urunler")
         elif action == "save":
-            removed = 0
-            items = list(standard_products())
-            order = []
-            for p in items:
-                if request.POST.get(f"remove_{p.pk}"):
-                    remove_standard(p)
-                    removed += 1
-                    continue
-                name = request.POST.get(f"name_{p.pk}", p.name).strip()[:120] or p.name
-                unit = request.POST.get(f"unit_{p.pk}", p.unit)
-                unit = unit if unit in UNITS else p.unit
-                try:
-                    pos = int(request.POST.get(f"pos_{p.pk}", p.position))
-                except ValueError:
-                    pos = p.position
-                order.append((pos, p.position, p, name, unit))
-            order.sort(key=lambda t: (t[0], t[1]))
-            for new_pos, (_, _, p, name, unit) in enumerate(order, start=1):
-                if (p.name, p.unit, p.position) != (name, unit, new_pos):
-                    update_standard(p, name=name, unit=unit, position=new_pos)
-            messages.success(request, "Ürün listesi kaydedildi." + (f" {removed} ürün çıkarıldı." if removed else ""))
+            # Tek işlem: yarıda kesilirse liste yarım kalmasın. Değişen ürünler toplu kaydedilir ve
+            # müşterilere toplu yansıtılır (önceden ürün x müşteri başına ayrı sorgu: ~3.700 sorgu).
+            with transaction.atomic():
+                removed, order, changed = [], [], []
+                for p in standard_products():
+                    if request.POST.get(f"remove_{p.pk}"):
+                        removed.append(p)
+                        continue
+                    name = request.POST.get(f"name_{p.pk}", p.name).strip()[:120] or p.name
+                    unit = request.POST.get(f"unit_{p.pk}", p.unit)
+                    unit = unit if unit in UNITS else p.unit
+                    try:
+                        pos = int(request.POST.get(f"pos_{p.pk}", p.position))
+                    except ValueError:
+                        pos = p.position
+                    order.append((pos, p.position, p, name, unit))
+                order.sort(key=lambda t: (t[0], t[1]))
+                for new_pos, (_, _, p, name, unit) in enumerate(order, start=1):
+                    if (p.name, p.unit, p.position) != (name, unit, new_pos):
+                        p.name, p.unit, p.position = name, unit, new_pos
+                        changed.append(p)
+                if removed:
+                    remove_standard(removed)
+                if changed:
+                    update_standard_many(changed)
+            n = len(removed)
+            messages.success(request, "Ürün listesi kaydedildi." + (f" {n} ürün çıkarıldı." if n else ""))
             return redirect("yonetim_urunler")
     items = list(standard_products())
     return render(
@@ -518,5 +570,8 @@ def products(request):
             "unit_choices": UNIT_CHOICES,
             "errors": errors,
             "customer_count": Branch.objects.filter(awaiting_approval=False).count(),
+            # Hata olursa yazılanlar kaybolmasın (bir satırdaki yanlış birim yüzünden hepsi silinmesin).
+            "add_text": request.POST.get("lines", "") if errors else "",
+            "add_unit": request.POST.get("unit", "kg") if errors else "kg",
         },
     )

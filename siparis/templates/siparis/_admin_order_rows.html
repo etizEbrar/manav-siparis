@@ -1,6 +1,6 @@
 {% load manav %}{% for o in orders %}
-<li data-id="{{ o.pk }}" data-yeni-toplam="{{ new_count }}" data-bekleyen="{{ waiting_count }}" class="{% if selected and o.pk == selected.pk %}is-selected{% endif %}{% if o.status == 'yeni' %} is-yeni{% endif %}">
-  <a href="{% url 'yonetim_siparis' o.pk %}{% if filter_qs %}?{{ filter_qs }}{% endif %}" {% if selected and o.pk == selected.pk %}aria-current="true"{% endif %}>
+<li data-id="{{ o.pk }}" data-yeni-toplam="{{ new_count }}" data-bekleyen="{{ waiting_count }}" class="{% if o.pk == selected_id %}is-selected{% endif %}{% if o.status == 'yeni' %} is-yeni{% endif %}">
+  <a href="{% url 'yonetim_siparis' o.pk %}{% if filter_qs %}?{{ filter_qs }}{% endif %}" {% if o.pk == selected_id %}aria-current="true"{% endif %}>
     <span class="sira" aria-hidden="true">{{ forloop.counter }}</span>
     <span class="kim">
       <strong>{{ o.branch_name }}</strong>
@@ -10,5 +10,5 @@
   </a>
 </li>
 {% empty %}
-<li class="bos" data-yeni-toplam="{{ new_count }}" data-bekleyen="{{ waiting_count }}">{% if filters.liste == "teslim" %}Teslim edilmiş sipariş yok.{% else %}Bekleyen sipariş yok. Yeni siparişler burada kendiliğinden görünür.{% endif %}</li>
+<li class="bos" data-yeni-toplam="{{ new_count }}" data-bekleyen="{{ waiting_count }}">{% if filters_on %}Süzgece uyan sipariş yok. Tümünü görmek için “Süz” altındaki “Temizle”ye basın.{% elif filters.liste == "teslim" %}Teslim edilmiş sipariş yok.{% else %}Bekleyen sipariş yok. Yeni siparişler burada kendiliğinden görünür.{% endif %}</li>
 {% endfor %}

@@ -81,6 +81,35 @@ def _qty_format(value: Decimal, unit_code: str) -> str:
     return f'{base}" {label}"'
 
 
+def _line_count(text, per_line: int) -> int:
+    """Metnin hücrede kaç satıra kaydırılacağının tahmini (kelime kelime; satırdan uzun kelime bölünür).
+
+    Satır yüksekliği elle verilen hücrelerde Excel yüksekliği kendisi büyütmez; uzun ürün adının ya da
+    çok satırlı notun ikinci satırı kesilmesin diye yükseklik bu sayıya göre verilir.
+    """
+    total = 0
+    for para in str(text).split("\n"):
+        lines, used = 1, 0
+        for word in para.split():
+            w = len(word)
+            if used and used + 1 + w <= per_line:
+                used += 1 + w
+                continue
+            if used:
+                lines += 1
+            extra, used = divmod(w, per_line)
+            if used == 0:
+                extra, used = extra - 1, per_line
+            lines += extra
+        total += lines
+    return max(total, 1)
+
+
+def _per_line(text, normal: int, upper: int) -> int:
+    """BÜYÜK HARFLE yazılmış ad daha geniş yer kaplar."""
+    return upper if text == text.upper() else normal
+
+
 def _thermal_setup(ws, last_row):
     ws.column_dimensions["A"].width = 24  # ürün
     ws.column_dimensions["B"].width = 11  # miktar
@@ -104,8 +133,9 @@ def _slip_block(ws, order, r: int) -> int:
 
     title = _cell(ws, r, 1, tr_upper(order.branch_name))
     title.font = Font(name=SLIP_FONT, size=14, bold=True)
+    title.alignment = Alignment(wrap_text=True, vertical="center")  # uzun müşteri adı kesilmesin
     ws.merge_cells(start_row=r, start_column=1, end_row=r, end_column=2)
-    boxed(r, 24)
+    boxed(r, max(24, 19 * _line_count(title.value, 24) + 5))
     r += 1
     info = _cell(ws, r, 1, f"Teslim: {date_format(order.delivery_date, 'j F Y l')} · No {order.number}")
     info.font = Font(name=SLIP_FONT, size=9)
@@ -119,16 +149,16 @@ def _slip_block(ws, order, r: int) -> int:
         q.number_format = _qty_format(line.quantity, line.unit)
         name.font = Font(name=SLIP_FONT, size=12)
         q.font = Font(name=SLIP_FONT, size=12, bold=True)
-        q.alignment = Alignment(horizontal="right")
+        q.alignment = Alignment(horizontal="right", vertical="center")
         name.alignment = Alignment(wrap_text=True, vertical="center")
-        boxed(r, 20)
+        boxed(r, max(20, 16 * _line_count(line.product_name, _per_line(line.product_name, 20, 17)) + 4))
         r += 1
     if order.note:
         n = _cell(ws, r, 1, f"Not: {order.note}")
         n.font = Font(name=SLIP_FONT, size=11, italic=True)
         n.alignment = Alignment(wrap_text=True, vertical="top")
         ws.merge_cells(start_row=r, start_column=1, end_row=r, end_column=3)
-        boxed(r, max(20, 15 * (1 + len(order.note) // 32)))
+        boxed(r, max(20, 15 * _line_count(n.value, 44) + 5))  # alt alta yazılmış not satırları da sayılır
         r += 1
     for _ in range(3):  # elle ekleme için boş satırlar (kâğıttaki gibi)
         boxed(r, 20)
@@ -192,6 +222,7 @@ def purchasing_xlsx(delivery_date, rows) -> HttpResponse:
             _cell(ws, r, 5, parts),
         ]
         cells[2].number_format = fmt
+        cells[1].alignment = Alignment(wrap_text=True)  # uzun ürün adı kesilmesin
         cells[4].alignment = Alignment(wrap_text=True)
         for c in cells:
             c.border = BOX

@@ -14,16 +14,35 @@
   var conn = document.getElementById("baglanti");
   var last = document.getElementById("son-kontrol");
   var waiting = document.getElementById("bekleyen-sayi");
+  var newEl = document.getElementById("yeni-sayi");
+  var emptyTitle = document.getElementById("secili-bos-baslik");
+  var lastNew = newEl ? parseInt(newEl.textContent, 10) || 0 : 0;
+  function setTitle(n) { document.title = (n ? "(" + n + ") " : "") + baseTitle; }
+  setTitle(lastNew);  // açılışta da "(3) Siparişler" görünsün, ilk yoklamayı beklemesin
 
-  // Yeni sipariş gelince kısa, yumuşak bir ses (tarayıcı izin verirse: sayfaya bir kez tıklanınca açılır).
+  // Yeni sipariş sesi. Tarayıcı sesi ancak kullanıcı sayfaya bir kez tıkladıktan sonra açar.
+  // Ses bağlamı sayfa açılırken kurulur: siparişe ya da "Teslim edildi"ye tıklanarak gelinen sayfada
+  // Chrome/Edge sesi hemen açar (önceden yeni sayfada tekrar tıklanana kadar ses çıkmıyordu).
+  // Hâlâ kapalıysa "Sipariş sesi kapalı" düğmesi görünür.
+  var AC = window.AudioContext || window.webkitAudioContext;
   var audioCtx = null;
+  var sesBtn = document.getElementById("ses-ac");
+  function running() { return !!audioCtx && audioCtx.state === "running"; }
+  function showSoundButton() { if (sesBtn) sesBtn.hidden = !AC || running(); }
   function unlockAudio() {
-    try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); if (audioCtx.state === "suspended") audioCtx.resume(); } catch (e) {}
+    if (!AC || running()) return;
+    try {
+      audioCtx = audioCtx || new AC();
+      audioCtx.onstatechange = showSoundButton;
+      if (audioCtx.state === "suspended") audioCtx.resume().then(showSoundButton, function () {});
+    } catch (e) {}
+    showSoundButton();
   }
-  document.addEventListener("click", unlockAudio, { once: true });
-  document.addEventListener("keydown", unlockAudio, { once: true });
+  unlockAudio();
+  document.addEventListener("click", unlockAudio);
+  document.addEventListener("keydown", unlockAudio);
   function chime() {
-    if (!audioCtx) return;
+    if (!running()) return;
     try {
       [0, 0.22].forEach(function (t, i) {
         var o = audioCtx.createOscillator(), g = audioCtx.createGain();
@@ -35,6 +54,7 @@
       });
     } catch (e) {}
   }
+  if (sesBtn) sesBtn.addEventListener("click", function () { unlockAudio(); setTimeout(chime, 80); });  // deneme sesi
   function pad(n) { return (n < 10 ? "0" : "") + n; }
 
   function poll() {
@@ -52,11 +72,15 @@
         list.querySelectorAll("li[data-id]").forEach(function (li) {
           if (!seen[li.dataset.id]) { li.classList.add("is-fresh"); seen[li.dataset.id] = true; fresh++; }
         });
-        if (fresh) chime();
         var any = list.querySelector("li[data-yeni-toplam]");
         var n = any ? parseInt(any.dataset.yeniToplam, 10) : 0;
+        // Süzgeç açıkken ya da "Teslim edilenler"deyken yeni sipariş listede görünmez; yeni sayısı
+        // arttıysa yine de ses çalsın.
+        if (fresh || n > lastNew) chime();
+        lastNew = n;
         if (any && waiting) waiting.textContent = any.dataset.bekleyen;
-        document.title = (n ? "(" + n + ") " : "") + baseTitle;
+        setTitle(n);
+        if (emptyTitle && list.querySelector("li[data-id]")) emptyTitle.textContent = "Soldan bir sipariş seçin.";
         try { last.textContent = new Date().toLocaleTimeString("tr-TR", { timeZone: "Europe/Istanbul" }); }
         catch (e) { var d = new Date(); last.textContent = pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds()); }
         conn.hidden = true;

@@ -1,18 +1,23 @@
+from contextlib import contextmanager
 from datetime import timedelta
 from decimal import Decimal
 from io import BytesIO, StringIO
+from pathlib import Path
 import re
+import uuid
 
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
+from django.db import connection
 from django.test import Client, TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 from openpyxl import load_workbook
 
-from .catalog import add_item, add_standard, map_item_to_product, standard_products
+from .catalog import add_item, add_standard, give_standard_list, map_item_to_product, standard_products
 from .models import Branch, CatalogItem, Order
-from .services import purchasing_rows
+from .services import create_order_idempotent, parse_order_post, purchasing_rows, tr_sort_key
 from .musteri import create_customer
 from .units import QuantityError, format_quantity, normalize_name, parse_quantity
 
@@ -707,3 +712,266 @@ class DeleteCustomerTests(Base):
         r = self.c_sushi.post(reverse("yonetim_sube", args=[self.fis.pk]), {"action": "delete"})
         self.assertEqual(r.status_code, 403)
         self.assertTrue(Branch.objects.filter(pk=self.fis.pk).exists())
+
+
+class ManavUXAgentTests(Base):
+    """Manav (yönetim) tarafı: kullanılabilirlik, yük ve baskı/Excel düzeltmelerinin regresyon testleri."""
+
+    STATIC = Path(__file__).resolve().parent / "static" / "siparis"
+
+    @contextmanager
+    def assertMaxQueries(self, n):
+        with CaptureQueriesContext(connection) as ctx:
+            yield ctx
+        self.assertLessEqual(len(ctx), n, "\n".join(q["sql"][:160] for q in ctx.captured_queries))
+
+    def _customers(self, n, names=None):
+        """Ölçek için hızlı müşteri (şifre özeti hesaplanmaz; giriş gerekmez)."""
+        out = []
+        for i, name in enumerate(names or [f"Ölçek {i}" for i in range(n)]):
+            user = User.objects.create(username=f"olcek{i}", password="!")
+            b = Branch.objects.create(name=name, user=user, catalog_confirmed_at=timezone.now())
+            give_standard_list(b)
+            out.append(b)
+        return out
+
+    def _order(self, branch, quantities, date=None, note=""):
+        data = {"idempotency_key": uuid.uuid4().hex, "delivery_date": (date or self.tomorrow).isoformat(), "note": note}
+        for name, q in quantities.items():
+            data[f"q_{self.item(branch, name).pk}"] = q
+        res = parse_order_post(branch, data)
+        self.assertTrue(res.ok, (res.errors, res.general_errors, res.date_error))
+        return create_order_idempotent(branch, branch.user, res)[0]
+
+    def _save_products(self, change=None, remove=()):
+        data = {"action": "save"}
+        for i, p in enumerate(standard_products(), start=1):
+            data.update({f"pos_{p.pk}": str(i), f"name_{p.pk}": p.name, f"unit_{p.pk}": p.unit})
+            if p.pk in remove:
+                data[f"remove_{p.pk}"] = "on"
+        if change:
+            change(data)
+        return self.c_admin.post(reverse("yonetim_urunler"), data)
+
+    def _shared_names(self, branch):
+        return [i.display_name for i in branch.active_items() if i.product.in_standard_list]
+
+    # --- Yük: ortak ürün listesi müşteri sayısıyla büyümemeli -----------------------------
+
+    def test_product_list_save_cost_does_not_grow_with_customers(self):
+        def move_last_to_top(data):  # tek ürünü başa almak 50 ürünün sırasını değiştirir
+            data[f"pos_{list(standard_products())[-1].pk}"] = "0"
+
+        with CaptureQueriesContext(connection) as few:
+            self._save_products(move_last_to_top)
+        self._customers(12)
+        with CaptureQueriesContext(connection) as many:
+            self._save_products(move_last_to_top)
+        # Önceden ürün x müşteri başına 2 sorgu vardı (35 müşteride ~3.700 sorgu, ~1,5 sn).
+        self.assertEqual(len(few), len(many))
+        self.assertLess(len(many), 80)
+        names = [p.name for p in standard_products()]
+        self.assertEqual(names[:2], ["Mantar", "Çin turpu"])  # iki kez "sondakini başa al"
+        for b in Branch.objects.all():
+            self.assertEqual(self._shared_names(b), names, b.name)
+
+    def test_remove_all_then_add_reaches_every_customer_with_few_queries(self):
+        self._customers(8)
+        with self.assertMaxQueries(70):
+            r = self._save_products(remove={p.pk for p in standard_products()})
+        self.assertRedirects(r, reverse("yonetim_urunler"))
+        self.assertFalse(standard_products().exists())
+        for b in Branch.objects.all():
+            self.assertEqual(self._shared_names(b), [], b.name)
+        self.assertEqual([i.display_name for i in self.fis.active_items()], ["Salata"])  # müşteriye özel kalır
+        lines = "\n".join(f"Ürün {i}" for i in range(30)) + "\nMaydanoz ; bağ"
+        with self.assertMaxQueries(50):
+            self.c_admin.post(reverse("yonetim_urunler"), {"action": "add", "lines": lines, "unit": "kg"})
+        expected = [f"Ürün {i}" for i in range(30)] + ["Maydanoz"]
+        for b in Branch.objects.all():
+            self.assertEqual(self._shared_names(b), expected, b.name)
+        self.assertEqual(self.item(self.sushi, "Maydanoz").unit, "bag")
+
+    def test_shared_change_updates_standard_row_but_not_custom_row_of_same_product(self):
+        muz = self.item(self.fis, "Muz")
+        ozel = add_item(self.fis, "MUZ (adet)", "adet", product=muz.product)  # aynı ürüne bağlı özel satır
+        self._save_products(lambda d: d.update({f"name_{muz.product_id}": "Muz (yerli)"}))
+        muz.refresh_from_db()
+        ozel.refresh_from_db()
+        self.assertEqual(muz.display_name, "Muz (yerli)")
+        self.assertEqual(self.sushi.items.get(product=muz.product).display_name, "Muz (yerli)")
+        self.assertEqual((ozel.display_name, ozel.unit, ozel.is_active), ("MUZ (adet)", "adet", True))
+        self._save_products(remove={muz.product_id})
+        muz.refresh_from_db()
+        ozel.refresh_from_db()
+        self.assertFalse(muz.is_active)
+        self.assertTrue(ozel.is_active)
+        self.assertFalse(self.sushi.items.get(product=muz.product).is_active)
+
+    # --- Yük: siparişler ekranı ve yoklama sipariş sayısıyla büyümemeli ---------------------
+
+    def test_dashboard_and_polling_query_counts_do_not_grow_with_orders(self):
+        def counts():
+            first = Order.objects.exclude(status="teslim").order_by("created_at", "id").first()
+            out = []
+            for url in (reverse("yonetim_panel"), reverse("yonetim_panel") + "?liste=teslim",
+                        reverse("yonetim_satirlar") + f"?siparis={first.pk}",
+                        reverse("yonetim_satirlar") + "?liste=teslim&bos=1",
+                        reverse("yonetim_siparis", args=[first.pk])):
+                with CaptureQueriesContext(connection) as ctx:
+                    self.assertEqual(self.c_admin.get(url).status_code, 200)
+                out.append(len(ctx))
+            return out
+
+        def add_orders(n):
+            for i in range(n):
+                o = self._order(self.fis if i % 2 else self.sushi, {"Patates": "2", "Limon": "1", "Muz": "0,5"})
+                if i % 3 == 0:
+                    Order.objects.filter(pk=o.pk).update(status="teslim", status_changed_at=timezone.now())
+
+        add_orders(4)
+        small = counts()
+        add_orders(20)
+        self.assertEqual(small, counts())
+        self.assertLessEqual(counts()[2], 5)  # yoklama: oturum, kullanıcı, sıra, ürün sayıları, sayaçlar
+        rows = self.c_admin.get(reverse("yonetim_satirlar")).content.decode()
+        self.assertIn("· 3 ürün ·", rows)  # ürün sayısı ayrı sorguyla doğru hesaplanıyor
+        delivered = self.c_admin.get(reverse("yonetim_satirlar") + "?liste=teslim&bos=1").content.decode()
+        self.assertEqual(delivered.count("· 3 ürün ·"), Order.objects.filter(status="teslim").count())
+
+    # --- Siparişler ekranı: akış ve metinler ---------------------------------------------
+
+    def test_delivered_keeps_filter_and_opens_next_in_that_filter(self):
+        today = self._order(self.sushi, {"Patates": "1"}, date=timezone.localdate())
+        a = self._order(self.fis, {"Patates": "1"})
+        b = self._order(self.sushi, {"Limon": "2"})
+        tarih = self.tomorrow.isoformat()
+        nxt = reverse("yonetim_siparis", args=[a.pk]) + f"?tarih={tarih}&sube="
+        r = self.c_admin.post(reverse("yonetim_siparis_durum", args=[a.pk]), {"status": "teslim", "next": nxt})
+        self.assertEqual(r["Location"], reverse("yonetim_panel") + f"?tarih={tarih}")
+        page = self.c_admin.get(r["Location"]).content.decode()
+        self.assertIn(f'data-secili="{b.pk}"', page)  # süzgeçteki sıradaki açıldı (bugünkü değil)
+        self.assertNotIn(f'data-id="{today.pk}"', page)
+        self.assertIn("Yanlışlıkla bastıysanız", page)
+        # Başka siteye yönlendiren "next" yok sayılır.
+        r = self.c_admin.post(reverse("yonetim_siparis_durum", args=[b.pk]),
+                              {"status": "teslim", "next": f"https://kotu.example/?tarih={tarih}"})
+        self.assertEqual(r["Location"], reverse("yonetim_panel"))
+
+    def test_empty_state_texts_match_tab_and_filter(self):
+        self._order(self.fis, {"Patates": "1"})  # bekleyen bir sipariş var
+        page = self.c_admin.get(reverse("yonetim_panel") + "?liste=teslim").content.decode()
+        self.assertIn("Henüz teslim edilen sipariş yok", page)
+        self.assertNotIn("Şu an bekleyen sipariş yok", page)
+        page = self.c_admin.get(reverse("yonetim_panel") + "?durum=hazir").content.decode()
+        self.assertIn("Süzgece uyan sipariş yok", page)
+        self.assertNotIn("Şu an bekleyen sipariş yok", page)
+        Order.objects.all().delete()
+        self.assertContains(self.c_admin.get(reverse("yonetim_panel")), "Şu an bekleyen sipariş yok")
+
+    def test_status_buttons_above_slip_with_meanings_and_sound_fallback(self):
+        o = self._order(self.fis, {"Patates": "4"})
+        html = self.c_admin.get(reverse("yonetim_siparis", args=[o.pk])).content.decode()
+        self.assertLess(html.index('class="durum no-print"'), html.index('<article class="fis"'))
+        self.assertIn("Hazır: toplandı, yola çıkacak", html)
+        self.assertIn('id="ses-ac"', html)
+        js = (self.STATIC / "dashboard.js").read_text()
+        # Ses bağlamı sayfa açılırken kurulur (siparişe/"Teslim edildi"ye tıklayınca gelinen sayfada
+        # yeniden tıklamadan ses çalsın); başlıktaki sayı ilk yoklamayı beklemez.
+        self.assertRegex(js, r"\n  unlockAudio\(\);\n")
+        self.assertIn("setTitle(lastNew);", js)
+        self.assertIn("n > lastNew", js)
+        self.assertIn(".ses-ac[hidden] { display: none; }", (self.STATIC / "app.css").read_text())
+
+    # --- Müşteriler -------------------------------------------------------------------
+
+    def test_customer_list_sorted_turkish_and_cheap(self):
+        self._customers(0, names=["Zeyrek", "Çiya", "Cihangir", "Şişli", "Sarıyer", "İstinye", "Ihlamur"])
+        with self.assertMaxQueries(5):
+            html = self.c_admin.get(reverse("yonetim_subeler")).content.decode()
+        names = re.findall(r'<a href="/yonetim/subeler/\d+/"><strong>(.*?)</strong>', html)
+        self.assertEqual(names, ["Cihangir", "Çiya", "Fişekhane", "Ihlamur", "İstinye", "Nişantaşı Sushico",
+                                 "Sarıyer", "Şişli", "Zeyrek"])
+        panel = self.c_admin.get(reverse("yonetim_panel")).content.decode()
+        options = re.findall(r'<option value="\d+" >(.*?)</option>', panel)
+        self.assertEqual(len(options), 9)
+        self.assertEqual(options, sorted(options, key=tr_sort_key))
+
+    def test_customer_catalog_page_does_not_repeat_every_customer_name(self):
+        self._customers(5)
+        with self.assertMaxQueries(10):
+            html = self.c_admin.get(reverse("yonetim_katalog", args=[self.sushi.pk])).content.decode()
+        self.assertIn("Muz — ortak liste", html)
+        self.assertNotIn("Muz — Fişekhane", html)  # önceden her seçenekte tüm müşteriler: 35 müşteride 2 MB
+        self.assertIn("Salata — Fişekhane", html)  # müşteriye özel ürünün kimde olduğu yine görünür
+
+    def test_customer_catalog_save_without_changes_is_cheap(self):
+        data = {"action": "save"}
+        for i, it in enumerate(self.fis.active_items(), start=1):
+            data.update({f"pos_{it.pk}": str(i), f"name_{it.pk}": it.display_name, f"unit_{it.pk}": it.unit,
+                         f"confirm_{it.pk}": "on", f"product_{it.pk}": str(it.product_id)})
+        self.c_admin.post(reverse("yonetim_katalog", args=[self.fis.pk]), data)  # sıra numaraları 1..N olur
+        with self.assertMaxQueries(10):  # önceden satır başına 2 sorgu (~100)
+            r = self.c_admin.post(reverse("yonetim_katalog", args=[self.fis.pk]), data)
+        self.assertEqual(r.status_code, 302)
+
+    def test_password_change_message_repeats_credentials(self):
+        r = self.c_admin.post(reverse("yonetim_sube", args=[self.fis.pk]),
+                              {"action": "password", "password": "Yeni-Sifre-77"}, follow=True)
+        self.assertContains(r, "Kullanıcı adı: fisekhane · Şifre: Yeni-Sifre-77")
+        self.assertTrue(Client().login(username="fisekhane", password="Yeni-Sifre-77"))
+
+    def test_destructive_actions_ask_first(self):
+        html = self.c_admin.get(reverse("yonetim_urunler")).content.decode()
+        self.assertIn('<form method="post" id="liste-formu">', html)
+        self.assertIn("2 müşterinin sipariş ekranından kalkacak", html)
+        html = self.c_admin.get(reverse("yonetim_sube", args=[self.fis.pk])).content.decode()
+        self.assertRegex(html, r'value="deactivate" type="submit"\s+onclick="return confirm\(')
+
+    def test_add_error_keeps_typed_lines(self):
+        r = self.c_admin.post(reverse("yonetim_urunler"), {"action": "add", "lines": "Pancar\nLitre süt ; litre", "unit": "adet"})
+        self.assertContains(r, "tanınmayan birim")
+        self.assertContains(r, "Pancar\nLitre süt ; litre</textarea>")
+        self.assertContains(r, '<option value="adet" selected>')
+        self.assertFalse(standard_products().filter(name="Pancar").exists())
+        r = self.c_admin.post(reverse("yonetim_katalog", args=[self.fis.pk]),
+                              {"action": "add", "bulk": "Pancar\nX ; litre", "default_unit": "bag"})
+        self.assertContains(r, "Pancar\nX ; litre</textarea>")
+        self.assertContains(r, '<option value="bag" selected>')
+
+    # --- Fiş, satın alma listesi, Excel -------------------------------------------------
+
+    def test_long_words_wrap_inside_80mm_slip(self):
+        css = (self.STATIC / "app.css").read_text()
+        self.assertRegex(css, r"\.fis-tablo th, \.fis-tablo td \{[^}]*overflow-wrap: anywhere;")
+
+    def test_purchase_list_is_wide_and_parts_flow_inline(self):
+        self._order(self.fis, {"Patates": "4"})
+        self._order(self.sushi, {"Patates": "3"})
+        html = self.c_admin.get(reverse("yonetim_satin_alma") + f"?tarih={self.tomorrow.isoformat()}").content.decode()
+        self.assertIn('<main class="wrap wide">', html)
+        self.assertIn("<span>Fişekhane: 4 kg</span> · <span>Nişantaşı Sushico: 3 kg</span>", html)
+
+    def test_excel_slip_rows_grow_for_long_names_and_notes(self):
+        from .excel import _line_count
+        self.assertEqual(_line_count("Muz", 20), 1)
+        self.assertEqual(_line_count("Birinci\nİkinci\nÜçüncü", 44), 3)
+        self.assertEqual(_line_count("X" * 45, 20), 3)
+        long_name = "Kırmızı kapya biber (közlemelik, iri boy, Antalya serası)"
+        self.assertEqual(_line_count(long_name, 20), 3)
+        add_standard([(long_name, "kg")])
+        Branch.objects.filter(pk=self.fis.pk).update(name="Kadıköy Çiya Sofrası ve Kebapçısı Şubesi")
+        self.fis.refresh_from_db()
+        o = self._order(self.fis, {long_name: "2,5", "Patates": "4"},
+                        note="Birinci satır\nİkinci satır\nÜçüncü satır\nDördüncü satır")
+        for url in (reverse("yonetim_siparis_excel", args=[o.pk]),
+                    reverse("yonetim_fisler_excel") + f"?tarih={self.tomorrow.isoformat()}"):
+            ws = load_workbook(BytesIO(self.c_admin.get(url).content)).active
+            height = {ws.cell(row=r, column=1).value: ws.row_dimensions[r].height for r in range(1, ws.max_row + 1)}
+            self.assertTrue(ws["A1"].alignment.wrap_text)
+            self.assertGreaterEqual(height["KADIKÖY ÇİYA SOFRASI VE KEBAPÇISI ŞUBESİ"], 38)  # 2 satır, kesilmez
+            self.assertGreaterEqual(height[long_name], 48)  # 3 satır
+            self.assertEqual(height["Patates"], 20)  # kısa ad: eskisi gibi
+            note = next(k for k in height if str(k).startswith("Not:"))
+            self.assertGreaterEqual(height[note], 4 * 15)  # alt alta 4 satır
+            self.assertEqual(ws.cell(row=3, column=2).data_type, "n")  # miktar hâlâ sayı

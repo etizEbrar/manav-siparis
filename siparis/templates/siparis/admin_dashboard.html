@@ -16,6 +16,7 @@
   <div class="ust-sag">
     {% if pending_signups %}<a class="alert alert-warn inline-alert" href="{% url 'yonetim_subeler' %}#onay-bekleyen">{{ pending_signups }} yeni restoran kaydı onay bekliyor</a>{% endif %}
     <p class="muted small" aria-live="polite">Yeni sipariş gelince liste kendiliğinden yenilenir ve ses çalar · <span id="son-kontrol">{{ now|date:"H:i:s" }}</span> <span id="baglanti" class="conn" hidden></span><span id="yeni-sayi" hidden>{{ new_count }}</span></p>
+    <button type="button" id="ses-ac" class="btn btn-sm ses-ac" hidden>Sipariş sesi kapalı · açmak için tıklayın</button>
   </div>
 </div>
 
@@ -46,7 +47,7 @@
         <button type="button" class="btn btn-primary btn-lg" onclick="window.print()">Hazırlama fişini yazdır</button>
         <a class="btn" href="{% url 'yonetim_siparis_excel' selected.pk %}">Excel’e indir</a>
       </div>
-      {% include "siparis/_fis.html" with order=selected %}
+      {# Durum düğmeleri fişin üstünde: uzun fişte aşağı kaydırmadan "Teslim edildi" denebilsin. #}
       <form method="post" action="{% url 'yonetim_siparis_durum' selected.pk %}" class="durum no-print">
         {% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
         <span class="muted small">Durum</span>
@@ -54,9 +55,11 @@
           <button type="submit" name="status" value="{{ v }}" class="seg{% if selected.status == v %} is-on{% endif %}" aria-pressed="{% if selected.status == v %}true{% else %}false{% endif %}">{{ l }}</button>
         {% endfor %}
       </form>
+      <p class="durum-aciklama muted small no-print">Hazırlanıyor: toplamaya başladınız · Hazır: toplandı, yola çıkacak · Teslim edildi: restorana bırakıldı, listeden çıkar. Restoran da bu durumu görür.</p>
+      {% include "siparis/_fis.html" with order=selected %}
       <p class="muted small no-print center">Geldi: {{ selected.created_at|date:"j F Y H:i" }}{% if selected.status_changed_at %} · durum değişti: {{ selected.status_changed_at|date:"j F H:i" }}{% endif %}</p>
     {% else %}
-      <div class="secili-bos no-print"><p><strong>{% if orders %}Soldan bir sipariş seçin.{% else %}Şu an bekleyen sipariş yok.{% endif %}</strong></p>
+      <div class="secili-bos no-print"><p><strong id="secili-bos-baslik">{% if orders %}Soldan bir sipariş seçin.{% elif filters_on %}Süzgece uyan sipariş yok.{% elif filters.liste == "teslim" %}Henüz teslim edilen sipariş yok.{% else %}Şu an bekleyen sipariş yok.{% endif %}</strong></p>
         <p class="muted">Sipariş gelince solda sırayla görünür; tıklayınca fişi burada açılır.</p></div>
     {% endif %}
   </section>

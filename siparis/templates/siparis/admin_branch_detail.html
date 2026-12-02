@@ -33,7 +33,8 @@
     </form>
     <form method="post">{% csrf_token %}
       {% if branch.user.is_active %}
-        <button class="btn btn-danger" name="action" value="deactivate" type="submit">Girişi kapat</button>
+        <button class="btn btn-danger" name="action" value="deactivate" type="submit"
+          onclick="return confirm('{{ branch.name|escapejs }} girişi kapatılsın mı? Müşteri giriş yapıp sipariş veremez. Sonra buradan tekrar açabilirsiniz.')">Girişi kapat</button>
         <span class="muted small">Müşteri artık giriş yapamaz; eski siparişleri silinmez.</span>
       {% elif has_password %}
         <button class="btn btn-primary" name="action" value="activate" type="submit">Girişi aç</button>
