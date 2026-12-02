@@ -1,5 +1,6 @@
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
+from django.contrib.auth.forms import AuthenticationForm
 from django.contrib.auth.views import LoginView
 from django.core.cache import cache
 from django.db import IntegrityError
@@ -10,6 +11,28 @@ from .musteri import check_customer, create_customer, normalize_username
 
 LOGIN_FAIL_LIMIT = 5
 LOGIN_LOCK_SECONDS = 15 * 60
+
+
+class GirisForm(AuthenticationForm):
+    error_messages = {
+        **AuthenticationForm.error_messages,
+        "invalid_login": "Kullanıcı adı ya da şifre yanlış. Şifredeki büyük-küçük harflere dikkat edin.",
+    }
+
+
+def canonical_username(raw):
+    """Girişte yazılanı kayıttaki kullanıcı adına çevirir.
+
+    Kayıtta "Karaköy" yazan restoranın kullanıcı adı "karakoy" olur; girişte yine "Karaköy"
+    yazdığında da girebilsin. Yazılan ad aynen kayıtlıysa (ör. yönetici) dokunulmaz.
+    """
+    raw = (raw or "").strip()
+    User = get_user_model()
+    if raw and not User.objects.filter(username=raw).exists():
+        norm = normalize_username(raw)
+        if norm != raw and User.objects.filter(username=norm).exists():
+            return norm
+    return raw
 
 
 @login_required
@@ -31,8 +54,12 @@ class GirisView(LoginView):
     """
 
     redirect_authenticated_user = True
+    form_class = GirisForm
 
     def post(self, request, *args, **kwargs):
+        data = request.POST.copy()
+        data["username"] = canonical_username(data.get("username"))
+        request.POST = data
         key = _fail_key(request, request.POST.get("username"))
         if (cache.get(key) or 0) >= LOGIN_FAIL_LIMIT:
             # Bağlanmamış form: kilitliyken şifre hiç denenmez (doğru olup olmadığı da sızmaz).
@@ -49,12 +76,12 @@ class GirisView(LoginView):
         user = get_user_model().objects.filter(username=username).select_related("branch").first() if username else None
         if user is not None and not user.is_active and password and user.check_password(password):
             branch = getattr(user, "branch", None)
-            if branch is not None and branch.awaiting_approval:
-                msg = "Kaydınız alındı, manav onayı bekleniyor. Onaylandığında bu bilgilerle giriş yapabilirsiniz."
-            else:
-                msg = "Bu hesap kapatılmış. Lütfen manavınızla görüşün."
             form.errors.pop("__all__", None)
-            form.add_error(None, msg)
+            if branch is not None and branch.awaiting_approval:
+                # Hata değil, bekleme durumu: kırmızı uyarı yerine bilgi kutusunda gösterilir.
+                notice = "Kaydınız alındı, manav onayı bekleniyor. Onaylandığında bu bilgilerle giriş yapabilirsiniz."
+                return self.render_to_response(self.get_context_data(form=form, notice=notice))
+            form.add_error(None, "Bu hesap kapatılmış. Lütfen manavınızla görüşün.")
             return self.render_to_response(self.get_context_data(form=form))
         key = _fail_key(self.request, username)
         try:

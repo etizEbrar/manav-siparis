@@ -3,11 +3,11 @@
 {% block title %}Sipariş {{ order.number }}{% endblock %}
 {% block mainclass %}wrap narrow{% endblock %}
 {% block content %}
-<section class="card confirm" data-clear-draft="{% if just_sent %}{{ order.branch_id }}{% endif %}">
+<section class="card confirm" data-clear-draft="{% if just_sent %}{{ order.branch_id }}{% endif %}"{% if just_sent %} data-sent-key="{{ order.idempotency_key }}"{% endif %}>
   {% if just_sent %}
     <div class="stamp" aria-hidden="true"><svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="23"/><path d="M15 27l7 7 15-16"/></svg></div>
-    <h1>{% if is_retry %}Bu sipariş zaten kaydedilmişti{% else %}Siparişiniz alındı{% endif %}</h1>
-    {% if is_retry %}<p>Tekrar gönderim yeni sipariş oluşturmadı. Kayıtlı sipariş aşağıdadır.</p>{% endif %}
+    <h1>Siparişiniz alındı</h1>
+    {% if is_retry %}<p class="muted">Bu sipariş zaten kaydedilmişti; tekrar göndermek ikinci bir sipariş oluşturmadı.</p>{% endif %}
     {% if differs %}<div class="alert alert-warn"><p>Son gönderdiğiniz liste kayıtlı siparişten farklıydı. Kayıtlı olan aşağıdakidir. Değişiklik için yeni sipariş oluşturun ya da manavı arayın.</p></div>{% endif %}
   {% else %}
     <h1>Sipariş {{ order.number }}</h1>

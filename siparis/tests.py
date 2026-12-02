@@ -707,3 +707,160 @@ class DeleteCustomerTests(Base):
         r = self.c_sushi.post(reverse("yonetim_sube", args=[self.fis.pk]), {"action": "delete"})
         self.assertEqual(r.status_code, 403)
         self.assertTrue(Branch.objects.filter(pk=self.fis.pk).exists())
+
+
+class RestaurantUXAgentTests(Base):
+    """Restoran ekranlarının telefonda (320–412 px) denenmesinde bulunan sorunların regresyon testleri."""
+
+    def setUp(self):
+        super().setUp()
+        from django.core.cache import cache
+        cache.clear()
+
+    def static(self, name):
+        from pathlib import Path
+        return (Path(__file__).resolve().parent / "static" / "siparis" / name).read_text()
+
+    def test_product_search_really_hides_rows_and_ignores_turkish_letters(self):
+        # .prow { display: grid } "hidden" özniteliğini eziyordu: arama ekranda hiçbir satırı gizlemiyordu.
+        self.assertIn("[hidden] { display: none !important; }", self.static("app.css"))
+        js = self.static("order.js")
+        self.assertIn('normalize("NFD")', js)  # "sogan" → Soğan, "cilek" → Çilek
+        self.assertIn('.replace(/ı/g, "i")', js)
+
+    def test_enter_in_search_box_does_not_submit_the_order(self):
+        # Klavyedeki "Ara/Git" formu gönderiyordu (tarih hatasına ya da kontrol ekranına atlıyordu).
+        js = self.static("order.js")
+        handler = js[js.index('search.addEventListener("keydown"'):][:300]
+        self.assertIn("e.preventDefault()", handler)
+        self.assertIn("visibleInputs()[0]", handler)  # bulunan ilk ürünün miktar kutusuna geçer
+
+    def test_login_accepts_username_as_typed_at_signup(self):
+        # Kayıtta "Fişekhane" yazan, kullanıcı adı "fisekhane" olduğu için giriş yapamıyordu.
+        for typed in ("Fişekhane", "FİŞEKHANE ", "fisekhane"):
+            c = Client()
+            self.assertEqual(c.post(reverse("giris"), {"username": typed, "password": PASSWORD}).status_code, 302, typed)
+            self.assertEqual(int(c.session["_auth_user_id"]), self.fis.user.pk)
+        self.assertEqual(Client().post(reverse("giris"), {"username": "manav", "password": PASSWORD}).status_code, 302)
+        # Farklı yazılışlar aynı hesabın hatalı denemesi sayılır: kilit atlatılamaz.
+        c = Client()
+        for _ in range(5):
+            c.post(reverse("giris"), {"username": "Fişekhane", "password": "yanlis-sifre"})
+        self.assertEqual(c.post(reverse("giris"), {"username": "fisekhane", "password": PASSWORD}).status_code, 429)
+
+    def test_pending_signup_typed_as_at_signup_gets_friendly_notice(self):
+        Client().post(reverse("kayit"), {"name": "Karaköy Lokantası", "phone": "0532 123 45 67",
+                                         "username": "Karaköy", "password": "Lahana-2026"})
+        r = Client().post(reverse("giris"), {"username": "Karaköy", "password": "Lahana-2026"})
+        self.assertContains(r, "manav onayı bekleniyor")
+        self.assertContains(r, '<div class="alert alert-info" role="status">')  # hata değil, bekleme bilgisi
+        self.assertNotContains(r, "alert-error")
+
+    def test_wrong_password_message_is_plain_turkish(self):
+        r = Client().post(reverse("giris"), {"username": "fisekhane", "password": "yanlis-sifre"})
+        self.assertContains(r, "Kullanıcı adı ya da şifre yanlış.")
+        self.assertNotContains(r, "parola")
+        page = Client().get(reverse("giris")).content.decode()
+        self.assertIn('spellcheck="false"', page)
+        self.assertIn('id="sifre-goster"', page)  # yanlış yazılan şifre görülebilsin
+
+    def test_signup_password_messages_say_sifre(self):
+        data = {"name": "Karaköy Lokantası", "phone": "0532 123 45 67", "username": "karakoy"}
+        self.assertContains(Client().post(reverse("kayit"), {**data, "password": "kisa"}), "Şifre çok kısa", status_code=400)
+        r = Client().post(reverse("kayit"), {**data, "password": "12345678"})
+        self.assertContains(r, "yalnızca rakamlardan", status_code=400)
+        self.assertNotContains(r, "parola", status_code=400)
+
+    def test_session_expired_while_ordering_explains_on_login_page(self):
+        patates = self.item(self.fis, "Patates")
+        r = Client().post(reverse("siparis_yeni"), {"idempotency_key": "a" * 32, "delivery_date": self.tomorrow.isoformat(),
+                                                    "step": "review", f"q_{patates.pk}": "2"}, follow=True)
+        self.assertEqual(r.redirect_chain[-1][0], reverse("giris") + "?next=/siparis/")
+        self.assertContains(r, "Oturumunuz kapanmış")
+        self.assertNotContains(Client().get(reverse("siparis_yeni"), follow=True), "Oturumunuz kapanmış")
+        self.assertFalse(Order.objects.exists())
+
+    def test_send_after_session_loss_goes_to_login_instead_of_endless_retry(self):
+        # fetch girişe yönlenince HTML geliyordu; "Bağlantı sorunu / Tekrar dene" sonsuza dek tekrarlanıyordu.
+        js = self.static("order.js")
+        self.assertIn("r.redirected", js)
+        self.assertIn("plainSubmit(); return null;", js)
+        self.assertIn("AbortController", js)  # asılı kalan istek de "Tekrar dene"ye düşer
+
+    def test_back_button_after_sending_does_not_offer_to_send_again(self):
+        key = self.key(self.c_fis)
+        r = self.submit(self.c_fis, {self.item(self.fis, "Patates"): "4"}, key)
+        order = Order.objects.get()
+        self.assertContains(self.c_fis.get(r["Location"]), f'data-sent-key="{key}"')
+        self.assertNotContains(self.c_fis.get(reverse("siparis_detay", args=[order.pk])), "data-sent-key")
+        js = self.static("order.js")
+        self.assertIn('addEventListener("pageshow"', js)
+        self.assertIn("window.location.replace(data.redirect)", js)
+        self.assertIn("if (alreadySent(rBranch, rKey)) { window.location.replace(review.action); return; }", js)
+
+    def test_returning_to_confirmation_keeps_new_unsent_draft(self):
+        # Onay ekranı her açılışta taslağı siliyordu: "Yeni sipariş"te yarım bırakılan liste, geri tuşuyla
+        # önceki onay ekranına dönünce kayboluyordu. Artık yalnızca o siparişin kendi taslağı silinir.
+        js = self.static("order.js")
+        self.assertIn("draft.key === cKey", js)
+        self.assertNotIn("ls.removeItem(draftKey(conf.dataset.clearDraft))", js)
+
+    def test_retry_confirmation_reassures(self):
+        key = self.key(self.c_fis)
+        q = {self.item(self.fis, "Patates"): "4"}
+        self.submit(self.c_fis, q, key)
+        r = self.c_fis.get(self.submit(self.c_fis, q, key)["Location"])
+        self.assertContains(r, "<h1>Siparişiniz alındı</h1>")
+        self.assertContains(r, "ikinci bir sipariş oluşturmadı")
+        self.assertEqual(Order.objects.count(), 1)
+
+    def test_confirmation_lines_fit_phone_and_dark_mode(self):
+        # Yazıcı fişi tablosu 320 px'te yatay kaydırma yapıyor, karanlık modda başlık satırı okunmuyordu.
+        self.submit(self.c_fis, {self.item(self.fis, "Patates"): "2,5"}, self.key(self.c_fis))
+        html = self.c_fis.get(reverse("siparis_detay", args=[Order.objects.get().pk])).content.decode()
+        self.assertIn('class="summary-table"', html)
+        self.assertNotIn("slip-table", html)
+        self.assertIn("<strong>2,5</strong> kg", html)
+
+    def test_big_kg_hint_suggests_an_enterable_value(self):
+        from .services import big_quantity_warnings
+        muz = self.item(self.fis, "Muz")
+        self.assertIn("0,064 yazın", big_quantity_warnings([(muz, Decimal("64.1"))])[muz.pk])  # 0,0641 değil
+        self.assertIn("0,5 yazın", big_quantity_warnings([(muz, Decimal("500"))])[muz.pk])
+        self.assertIn("Math.round(val) / 1000", self.static("order.js"))  # 0,06409999… değil
+
+    def test_old_draft_does_not_bring_back_a_past_delivery_date(self):
+        self.assertIn("saved.date >= dateInput.min", self.static("order.js"))
+        html = self.c_fis.get(reverse("siparis_yeni")).content.decode()
+        self.assertIn(f'min="{timezone.localdate().isoformat()}"', html)
+
+    def test_repeat_page_does_not_overwrite_unsent_draft(self):
+        self.submit(self.c_fis, {self.item(self.fis, "Patates"): "4"}, self.key(self.c_fis))
+        self.assertContains(self.c_fis.get(reverse("siparis_tekrarla")), 'data-repeat="1"')
+        self.assertNotContains(self.c_fis.get(reverse("siparis_yeni")), "data-repeat")
+        self.assertIn('form.dataset.repeat !== "1"', self.static("order.js"))
+
+    def test_small_screen_tap_targets_and_password_row(self):
+        css = self.static("app.css")
+        self.assertRegex(css, r"\.other-date summary \{[^}]*min-height: 44px")
+        self.assertIn(".order-head .btn-sm { min-height: 44px; }", css)
+        self.assertIn(".field > .pw-row", css)  # "Göster" şifre kutusunun altına düşüyordu
+        self.assertIn(".login .center a { display: inline-flex; align-items: center; min-height: 44px; }", css)
+        self.assertIn("scroll-padding-bottom", css)  # Enter ile geçilen kutu alttaki çubuğun arkasında kalmasın
+
+    def test_order_form_accessibility(self):
+        html = self.c_fis.get(reverse("siparis_yeni")).content.decode()
+        patates = self.item(self.fis, "Patates")
+        self.assertEqual(html.count('aria-pressed="false"'), 3)  # seçili gün ekran okuyucuya bildirilir
+        self.assertIn(f'aria-describedby="u_{patates.pk} err_{patates.pk}"', html)  # birim (kg) de okunur
+        self.assertIn(f'<span class="unit" id="u_{patates.pk}"', html)
+        self.assertIn('id="date-err" role="alert"', html)
+        self.assertIn('setAttribute("aria-pressed"', self.static("order.js"))
+
+    def test_server_error_page_is_turkish(self):
+        from django.test import RequestFactory
+        from django.views.defaults import server_error
+        r = server_error(RequestFactory().get("/siparis/"))
+        self.assertEqual(r.status_code, 500)
+        self.assertIn("Bir sorun oluştu", r.content.decode())
+        self.assertNotIn("Server Error", r.content.decode())
