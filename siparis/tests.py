@@ -640,11 +640,12 @@ class SignupTests(Base):
         r = self.signup(web_sitesi="http://spam.example")
         self.assertContains(r, "Kaydınız alındı")
         self.assertFalse(Branch.objects.filter(name="Karaköy Lokantası").exists())
-        for i in range(5):
+        from .views import REGISTER_LIMIT_PER_HOUR
+        for i in range(REGISTER_LIMIT_PER_HOUR):
             self.signup(name=f"Restoran {i}", username=f"restoran{i}")
-        r = self.signup(name="Restoran 6", username="restoran6")
+        r = self.signup(name="Restoran 99", username="restoran99")
         self.assertContains(r, "Çok fazla kayıt denemesi", status_code=400)
-        self.assertEqual(Branch.objects.filter(awaiting_approval=True).count(), 5)
+        self.assertEqual(Branch.objects.filter(awaiting_approval=True).count(), REGISTER_LIMIT_PER_HOUR)
 
     def test_closed_account_message(self):
         self.c_admin.post(reverse("yonetim_sube", args=[self.fis.pk]), {"action": "deactivate"})
@@ -1363,3 +1364,50 @@ class CacheTableMigrationTests(TestCase):
             from types import SimpleNamespace
             mig.create_cache_table(None, SimpleNamespace(connection=connection))
             self.assertIn("manav_onbellek_deneme", connection.introspection.table_names())
+
+
+class ClientIpTests(TestCase):
+    """Render'da uygulama her isteği 127.0.0.1'den görür; gerçek adres CF-Connecting-IP'de gelir."""
+
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+
+    def test_trusted_header_used_when_configured(self):
+        from django.test import RequestFactory, override_settings
+        from .access import client_ip
+        rf = RequestFactory()
+        req = rf.get("/", REMOTE_ADDR="127.0.0.1", HTTP_CF_CONNECTING_IP="88.230.10.20",
+                     HTTP_X_FORWARDED_FOR="203.0.113.7, 88.230.10.20")
+        with override_settings(CLIENT_IP_HEADER="HTTP_CF_CONNECTING_IP"):
+            self.assertEqual(client_ip(req), "88.230.10.20")
+            bad = rf.get("/", REMOTE_ADDR="127.0.0.1", HTTP_CF_CONNECTING_IP="kotu; drop")
+            self.assertEqual(client_ip(bad), "127.0.0.1")  # bozuk değer anahtar olmaz
+        with override_settings(CLIENT_IP_HEADER=""):
+            self.assertEqual(client_ip(req), "127.0.0.1")  # Render dışında başlığa güvenilmez
+
+    def test_signup_limit_is_per_visitor_not_sitewide(self):
+        from django.test import override_settings
+        from .views import REGISTER_LIMIT_PER_HOUR
+        with override_settings(CLIENT_IP_HEADER="HTTP_CF_CONNECTING_IP"):
+            for i in range(REGISTER_LIMIT_PER_HOUR):
+                Client(HTTP_CF_CONNECTING_IP="88.230.10.20").post(reverse("kayit"), {
+                    "name": f"Lokanta {i}", "phone": "0532 123 45 67", "username": f"lokanta{i}", "password": "Lahana-2026"})
+            r = Client(HTTP_CF_CONNECTING_IP="88.230.10.20").post(reverse("kayit"), {
+                "name": "Lokanta 99", "phone": "0532 123 45 67", "username": "lokanta99", "password": "Lahana-2026"})
+            self.assertContains(r, "Çok fazla kayıt denemesi", status_code=400)
+            # Başka bir restoran (başka adres) aynı saatte kayıt olabilmeli: sınır tüm site için ortak değil.
+            r = Client(HTTP_CF_CONNECTING_IP="78.160.1.2").post(reverse("kayit"), {
+                "name": "Başka Lokanta", "phone": "0532 123 45 67", "username": "baskalokanta", "password": "Lahana-2026"})
+            self.assertContains(r, "Kaydınız alındı")
+
+    def test_login_lockout_of_one_visitor_does_not_lock_others(self):
+        from django.test import override_settings
+        User.objects.create_user("karakoy", password=PASSWORD)
+        with override_settings(CLIENT_IP_HEADER="HTTP_CF_CONNECTING_IP"):
+            saldirgan = Client(HTTP_CF_CONNECTING_IP="203.0.113.50")
+            for _ in range(5):
+                saldirgan.post(reverse("giris"), {"username": "karakoy", "password": "yanlis-sifre-1"})
+            self.assertEqual(saldirgan.post(reverse("giris"), {"username": "karakoy", "password": PASSWORD}).status_code, 429)
+            restoran = Client(HTTP_CF_CONNECTING_IP="88.230.10.20")
+            self.assertEqual(restoran.post(reverse("giris"), {"username": "karakoy", "password": PASSWORD}).status_code, 302)

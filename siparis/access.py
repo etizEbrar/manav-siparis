@@ -1,6 +1,9 @@
 """Erişim denetimi: şube kimliği her zaman oturumdan türetilir."""
 
+import ipaddress
 from functools import wraps
+
+from django.conf import settings
 
 from django.contrib import messages
 from django.contrib.auth.views import redirect_to_login
@@ -47,3 +50,16 @@ def staff_required(view):
         return view(request, *args, **kwargs)
 
     return wrapper
+
+
+def client_ip(request) -> str:
+    """Ziyaretçinin gerçek adresi: ayarlı güvenilir başlık (Render'da CF-Connecting-IP) geçerli bir
+    adres içeriyorsa o, yoksa REMOTE_ADDR. Bozuk ya da uydurma değer anahtar olarak kullanılmaz."""
+    header = getattr(settings, "CLIENT_IP_HEADER", "")
+    value = (request.META.get(header) or "").strip() if header else ""
+    if value:
+        try:
+            return str(ipaddress.ip_address(value))
+        except ValueError:
+            pass
+    return request.META.get("REMOTE_ADDR", "")

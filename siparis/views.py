@@ -11,6 +11,7 @@ from django.db import IntegrityError
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_http_methods
 
+from .access import client_ip
 from .musteri import check_customer, create_customer, normalize_username
 
 LOGIN_FAIL_LIMIT = 5
@@ -80,7 +81,7 @@ def _fail_key(request, username):
     if len(name) <= 150:  # Django da daha uzun adı sadeleştirmez; böyle bir adla giriş olmaz.
         name = unicodedata.normalize("NFKC", name)
     digest = hashlib.sha256(name.lower().encode("utf-8", "replace")).hexdigest()[:32]
-    return f"giris-hata:{request.META.get('REMOTE_ADDR', '')}:{digest}"
+    return f"giris-hata:{client_ip(request)}:{digest}"
 
 
 class GirisView(LoginView):
@@ -131,7 +132,10 @@ class GirisView(LoginView):
 
 # --- Restoranın kendi kaydı (manav onayıyla açılır) -------------------------------
 
-REGISTER_LIMIT_PER_HOUR = 5
+# Aynı adresten saatte en fazla bu kadar kayıt. Türkiye'de mobil hatlar çok sayıda telefonu tek bir
+# adresten çıkardığı için (CGNAT) aynı gün kayıt olan restoranlar aynı adresi paylaşabilir; robot
+# tuzağı ve manav onayı ayrıca korur.
+REGISTER_LIMIT_PER_HOUR = 10
 
 
 @require_http_methods(["GET", "POST"])
@@ -146,7 +150,7 @@ def kayit(request):
         # Robot tuzağı: insanlar bu gizli alanı görmez ve doldurmaz.
         if request.POST.get("web_sitesi"):
             return render(request, "registration/kayit_tamam.html", {"username": normalize_username(form["username"])})
-        ip_key = f"kayit:{request.META.get('REMOTE_ADDR', '')}"
+        ip_key = f"kayit:{client_ip(request)}"
         data, errors = check_customer(form["name"], form["phone"], form["username"], request.POST.get("password", ""))
         if "name" in errors and errors["name"].startswith("Bu adla"):
             errors["name"] += " Daha önce kayıt olduysanız giriş yapın ya da manavı arayın."

@@ -67,7 +67,8 @@ Eski siparişler ve fişler bu değişikliklerden etkilenmez.
   Restoran hemen sipariş verebilir; kullanıcı adı ve şifreyi restorana iletin.
 - **Restoran kendisi kayıt olur:** giriş sayfasındaki **Kayıt olun** → restoran adı, telefon, kullanıcı adı, şifre.
   Hesap kapalı açılır; Siparişler sayfasında "yeni restoran kaydı onay bekliyor" uyarısı çıkar, Müşteriler sayfasında
-  **Onayla** ya da **Reddet** denir. Aynı yerden saatte en fazla 5 kayıt yapılabilir.
+  **Onayla** ya da **Reddet** denir. Aynı adresten saatte en fazla 10 kayıt yapılabilir (Render'da gerçek adres Cloudflare'in
+  `CF-Connecting-IP` başlığından okunur).
 
 Kullanıcı adındaki Türkçe harfler ve büyük harfler sadeleşir ("Karaköy" → `karakoy`).
 

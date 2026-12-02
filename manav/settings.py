@@ -37,6 +37,15 @@ if RENDER_EXTERNAL_HOSTNAME:
     ALLOWED_HOSTS.append(RENDER_EXTERNAL_HOSTNAME)
     CSRF_TRUSTED_ORIGINS.append(f"https://{RENDER_EXTERNAL_HOSTNAME}")
 
+# Ziyaretçinin gerçek adresini taşıyan başlık (giriş kilidi ve kayıt sınırı için).
+# Render'da uygulama her isteği Render'ın iç aracısından (127.0.0.1) görür; gerçek adresi Cloudflare
+# CF-Connecting-IP başlığında verir ve bu başlığı sahte göndermeye çalışan isteği reddeder (403;
+# canlıda denendi). X-Forwarded-For'un başına ise ziyaretçi istediğini yazabildiği için kullanılmaz.
+# Başka bir sunucuda DJANGO_CLIENT_IP_HEADER ile değiştirilebilir; boşsa REMOTE_ADDR kullanılır.
+CLIENT_IP_HEADER = os.environ.get(
+    "DJANGO_CLIENT_IP_HEADER", "HTTP_CF_CONNECTING_IP" if RENDER_EXTERNAL_HOSTNAME else ""
+)
+
 INSTALLED_APPS = [
     "django.contrib.admin",
     "django.contrib.auth",
