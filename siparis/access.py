@@ -2,10 +2,13 @@
 
 from functools import wraps
 
+from django.contrib import messages
 from django.contrib.auth.views import redirect_to_login
 from django.core.exceptions import PermissionDenied
 
 from .models import Branch
+
+SESSION_GONE = "Oturumunuz kapanmış. Lütfen tekrar giriş yapın; yazdığınız miktarlar kaybolmadı."
 
 
 def _branch_of(user):
@@ -21,6 +24,9 @@ def branch_required(view):
     @wraps(view)
     def wrapper(request, *args, **kwargs):
         if not request.user.is_authenticated:
+            if request.method == "POST":
+                # Form doluyken oturum düştü: giriş ekranında nedenini söyle (taslak telefonda saklı).
+                messages.info(request, SESSION_GONE)
             return redirect_to_login(request.get_full_path())
         branch = _branch_of(request.user)
         if branch is None:

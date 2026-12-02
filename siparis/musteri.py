@@ -15,6 +15,14 @@ from .units import normalize_name
 
 USERNAME_RE = re.compile(r"^[a-z0-9._-]{3,30}$")
 
+# Django'nun Türkçesi "parola" der; ekranlarda her yerde "şifre" yazıyor. Kısa ve ne yapılacağını söyleyen hâlleri:
+PASSWORD_ERRORS = {
+    "password_too_short": "Şifre çok kısa; en az 8 karakter olmalı.",
+    "password_too_common": "Bu şifre çok kolay tahmin edilir; başka bir şifre seçin.",
+    "password_entirely_numeric": "Şifre yalnızca rakamlardan oluşamaz; harf de ekleyin.",
+    "password_too_similar": "Şifre kullanıcı adına çok benziyor; başka bir şifre seçin.",
+}
+
 
 def clean_name(raw: str) -> str:
     """Restoran adı: kontrol ve görünmeyen biçim karakterleri (NUL, sıfır genişlikli boşluk, yazı
@@ -78,7 +86,7 @@ def check_customer(name, phone, username_raw, password, *, phone_required=True):
         try:
             validate_password(password, User(username=username))
         except ValidationError as e:
-            errors["password"] = " ".join(e.messages)
+            errors["password"] = " ".join(PASSWORD_ERRORS.get(err.code, m) for err, m in zip(e.error_list, e.messages))
     return {"name": name, "phone": phone, "username": username, "password": password}, errors
 
 

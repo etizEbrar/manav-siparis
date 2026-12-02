@@ -4,7 +4,7 @@
 {% block bodyclass %}page-order{% endblock %}
 {% block content %}
 <form id="order-form" class="order-form" method="post" action="{% url 'siparis_yeni' %}" novalidate
-      data-branch="{{ branch.pk }}" data-restore="{% if restore_draft %}1{% else %}0{% endif %}">
+      data-branch="{{ branch.pk }}" data-restore="{% if restore_draft %}1{% else %}0{% endif %}"{% if repeat %} data-repeat="1"{% endif %}>
   {% csrf_token %}
   <input type="hidden" name="idempotency_key" value="{{ key }}" id="idem-key">
   <input type="hidden" name="step" value="review">
@@ -40,9 +40,9 @@
   <section class="card date-card {% if date_error %}has-error{% endif %}">
     <label class="date-label" for="delivery_date">Ne zaman gelsin?</label>
     <div class="chips" role="group" aria-label="Hızlı tarih seçimi">
-      <button type="button" class="chip" data-date="{{ today|date:'Y-m-d' }}">Bugün<small>{{ today|date:"j M" }}</small></button>
-      <button type="button" class="chip" data-date="{{ tomorrow|date:'Y-m-d' }}">Yarın<small>{{ tomorrow|date:"j M" }}</small></button>
-      <button type="button" class="chip" data-date="{{ day_after|date:'Y-m-d' }}">{{ day_after|date:"l" }}<small>{{ day_after|date:"j M" }}</small></button>
+      <button type="button" class="chip" aria-pressed="false" data-date="{{ today|date:'Y-m-d' }}">Bugün<small>{{ today|date:"j M" }}</small></button>
+      <button type="button" class="chip" aria-pressed="false" data-date="{{ tomorrow|date:'Y-m-d' }}">Yarın<small>{{ tomorrow|date:"j M" }}</small></button>
+      <button type="button" class="chip" aria-pressed="false" data-date="{{ day_after|date:'Y-m-d' }}">{{ day_after|date:"l" }}<small>{{ day_after|date:"j M" }}</small></button>
     </div>
     <details class="other-date" {% if delivery_raw and delivery_raw != today|date:'Y-m-d' and delivery_raw != tomorrow|date:'Y-m-d' and delivery_raw != day_after|date:'Y-m-d' %}open{% endif %}>
       <summary>Başka bir gün seç</summary>
@@ -51,7 +51,7 @@
              aria-describedby="date-help date-err">
     </details>
     <p class="muted small" id="date-help"><strong id="secilen-tarih"></strong></p>
-    <p class="field-error" id="date-err" {% if not date_error %}hidden{% endif %}>{{ date_error }}</p>
+    <p class="field-error" id="date-err" role="alert" {% if not date_error %}hidden{% endif %}>{{ date_error }}</p>
   </section>
 
   <div class="search">
@@ -70,8 +70,8 @@
                autocomplete="off" enterkeyhint="next"
                data-int="{% if r.item.unit == 'kg' or r.item.unit == 'g' %}0{% else %}1{% endif %}"
                data-unit="{{ r.item.unit_label }}" data-label="{{ r.item.display_name }}"
-               aria-describedby="err_{{ r.item.pk }}" {% if r.error %}aria-invalid="true"{% endif %}>
-        <span class="unit" aria-hidden="true">{{ r.item.unit_label }}</span>
+               aria-describedby="u_{{ r.item.pk }} err_{{ r.item.pk }}" {% if r.error %}aria-invalid="true"{% endif %}>
+        <span class="unit" id="u_{{ r.item.pk }}" aria-hidden="true">{{ r.item.unit_label }}</span>
       </div>
       <p class="field-error" id="err_{{ r.item.pk }}" {% if not r.error %}hidden{% endif %}>{{ r.error }}</p>
     </li>

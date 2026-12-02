@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from datetime import date, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 import re
 import uuid
 
@@ -123,7 +123,9 @@ def big_quantity_warnings(lines):
     out = {}
     for item, qty in lines:
         if item.unit == "kg" and qty >= BIG_KG:
-            out[item.pk] = f"{format_quantity(qty)} kg doğru mu? Gram demek istediyseniz {format_quantity(qty / 1000)} yazın."
+            # Önerilen değer de girilebilir olsun: gram tam sayıya yuvarlanır (en fazla 3 ondalık).
+            as_kg = qty.to_integral_value(rounding=ROUND_HALF_UP) / 1000
+            out[item.pk] = f"{format_quantity(qty)} kg doğru mu? Gram demek istediyseniz {format_quantity(as_kg)} yazın."
     return out
 
 

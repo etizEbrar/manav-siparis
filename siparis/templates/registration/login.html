@@ -4,17 +4,19 @@
 {% block content %}
 <section class="card login">
   <h1>Giriş yap</h1>
-  <p class="muted">Manavınızın verdiği kullanıcı adı ve şifreyle giriş yapın.</p>
+  <p class="muted">Kullanıcı adınız ve şifrenizle giriş yapın.</p>
   {% if locked %}<div class="alert alert-error" role="alert"><p>Çok fazla hatalı deneme yapıldı. Lütfen 15 dakika sonra tekrar deneyin ya da manavınızı arayın.</p></div>
+  {% elif notice %}<div class="alert alert-info" role="status"><p>{{ notice }}</p></div>
   {% elif form.non_field_errors %}<div class="alert alert-error" role="alert">{% for e in form.non_field_errors %}<p>{{ e }}</p>{% endfor %}</div>{% endif %}
   <form method="post" novalidate>
     {% csrf_token %}
     <input type="hidden" name="next" value="{{ next }}">
     <label class="field"><span>Kullanıcı adı</span>
-      <input type="text" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" required value="{{ form.username.value|default:'' }}" autofocus>
+      <input type="text" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required value="{{ form.username.value|default:'' }}" autofocus>
     </label>
     <label class="field"><span>Şifre</span>
-      <input type="password" name="password" autocomplete="current-password" required>
+      <span class="pw-row"><input type="password" name="password" id="sifre" autocomplete="current-password" required>
+      <button type="button" class="btn btn-ghost btn-sm" id="sifre-goster" aria-controls="sifre">Göster</button></span>
     </label>
     <button class="btn btn-primary btn-block" type="submit">Giriş yap</button>
   </form>
@@ -22,3 +24,11 @@
   <p class="muted small center">Şifrenizi unuttuysanız manavınızı arayın.</p>
 </section>
 {% endblock %}
+{% block scripts %}<script>
+(function () {
+  var b = document.getElementById("sifre-goster"), i = document.getElementById("sifre");
+  if (b && i) b.addEventListener("click", function () {
+    var show = i.type === "password"; i.type = show ? "text" : "password"; b.textContent = show ? "Gizle" : "Göster";
+  });
+})();
+</script>{% endblock %}

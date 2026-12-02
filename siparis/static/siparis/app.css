@@ -36,7 +36,11 @@ body.vakit-aksam { --bg-top: #f1eee4; --bg-bottom: #f5f2ea; }
 }
 
 * { box-sizing: border-box; }
+/* "hidden" her zaman gizlesin: .prow { display: grid } gibi kurallar onu ezmesin (ürün araması bu yüzden çalışmıyordu). */
+[hidden] { display: none !important; }
 html { -webkit-text-size-adjust: 100%; }
+/* Odaklanan kutu alttaki yapışkan çubuğun (ürün sayısı + düğme) arkasında kalmasın. */
+html:has(.sticky-bar) { scroll-padding-bottom: 96px; }
 body {
   margin: 0; color: var(--ink);
   font: 17px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -313,7 +317,8 @@ details.card summary { cursor: pointer; min-height: 32px; display: flex; align-i
 .date-card { padding: 12px 14px; }
 .date-card .chips { margin-bottom: 8px; }
 .chip { min-height: 50px; }
-.other-date summary { cursor: pointer; color: var(--leaf); font-weight: 600; font-size: .92rem; min-height: 32px; display: flex; align-items: center; }
+.other-date summary { cursor: pointer; color: var(--leaf); font-weight: 600; font-size: .92rem; min-height: 44px; display: flex; align-items: center; }
+.order-head .btn-sm { min-height: 44px; }
 .other-date input { margin-top: 6px; }
 #date-help:empty, #date-help:has(strong:empty) { display: none; }
 #date-help { margin: 6px 0 0; }
@@ -325,8 +330,10 @@ details.card summary { cursor: pointer; min-height: 32px; display: flex; align-i
 
 /* Kayıt formu */
 .hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
-.pw-row { display: flex; gap: 8px; align-items: center; }
-.pw-row input { flex: 1; }
+.pw-row, .field > .pw-row { display: flex; gap: 8px; align-items: center; margin: 0; font-weight: 400; }
+.pw-row input { flex: 1; min-width: 0; }
+.pw-row .btn { min-height: 48px; }
+.login .center a { display: inline-flex; align-items: center; min-height: 44px; }
 .field .field-error { display: block; }
 .pending-list { list-style: none; padding: 0; margin: 0; }
 .pending-list li { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 0; border-bottom: 1px solid var(--line); }
