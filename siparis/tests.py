@@ -1350,3 +1350,16 @@ class RestaurantUXAgentTests(Base):
         self.assertEqual(r.status_code, 500)
         self.assertIn("Bir sorun oluştu", r.content.decode())
         self.assertNotIn("Server Error", r.content.decode())
+
+
+class CacheTableMigrationTests(TestCase):
+    def test_migrate_creates_the_cache_table_when_cache_is_in_the_database(self):
+        from django.db import connection
+        from django.test import override_settings
+        cache_conf = {"default": {"BACKEND": "django.core.cache.backends.db.DatabaseCache", "LOCATION": "manav_onbellek_deneme"}}
+        with override_settings(CACHES=cache_conf):
+            from importlib import import_module
+            mig = import_module("siparis.migrations.0004_onbellek_tablosu")
+            from types import SimpleNamespace
+            mig.create_cache_table(None, SimpleNamespace(connection=connection))
+            self.assertIn("manav_onbellek_deneme", connection.introspection.table_names())
