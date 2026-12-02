@@ -1181,3 +1181,15 @@ class SecurityAgentTests(Base):
         r = defaults.bad_request(req, SuspiciousOperation())
         self.assertEqual(r.status_code, 400)
         self.assertIn("İstek anlaşılamadı", r.content.decode())
+
+
+class MessageStorageTests(Base):
+    def test_password_message_never_travels_in_a_cookie(self):
+        r = self.c_admin.post(reverse("yonetim_subeler"), {"name": "Galata", "username": "galata", "password": "Mezeler-2026x"})
+        self.assertEqual(r.status_code, 302)
+        for c in r.cookies.values():
+            self.assertNotIn("Mezeler-2026x", c.value)
+        self.assertNotIn("messages", r.cookies)
+        page = self.c_admin.get(r["Location"]).content.decode()
+        self.assertIn("Mezeler-2026x", page)  # manav ekranda bir kez görür
+        self.assertNotIn("Mezeler-2026x", self.c_admin.get(reverse("yonetim_subeler")).content.decode())  # sonra kaybolur

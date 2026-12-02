@@ -157,6 +157,9 @@ SESSION_COOKIE_NAME = "manav_oturum"
 CSRF_COOKIE_NAME = "manav_csrf"
 # CSRF hatasında İngilizce teknik sayfa yerine Türkçe, sade bir sayfa.
 CSRF_FAILURE_VIEW = "siparis.errors.csrf_failure"
+# Ekran mesajları (ör. yeni müşterinin kullanıcı adı ve şifresi) tarayıcı çerezinde değil,
+# sunucudaki oturumda taşınır: Django'nun varsayılan mesaj çerezi imzalıdır ama şifreli değildir.
+MESSAGE_STORAGE = "django.contrib.messages.storage.session.SessionStorage"
 
 if not DEBUG:
     SESSION_COOKIE_SECURE = True
