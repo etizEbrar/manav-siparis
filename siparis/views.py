@@ -165,3 +165,15 @@ def kayit(request):
                 _count_attempt(ip_key, 60 * 60)
                 return render(request, "registration/kayit_tamam.html", {"username": data["username"], "name": data["name"]})
     return render(request, "registration/kayit.html", {"form": form, "errors": errors}, status=400 if errors else 200)
+
+
+def saglik(request):
+    """Uyanık tutma ve izleme için hafif adres: veritabanına dokunmaz, hemen "ok" der.
+
+    Render'ın ücretsiz planı 15 dakika istek gelmezse siteyi uyutur (uyanması ~1 dk sürer).
+    GitHub'daki zamanlanmış görev bu adresi 5 dakikada bir yoklayarak siteyi uyanık tutar.
+    """
+    from django.http import HttpResponse
+    r = HttpResponse("ok", content_type="text/plain; charset=utf-8")
+    r["Cache-Control"] = "no-store"
+    return r

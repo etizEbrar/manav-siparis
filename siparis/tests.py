@@ -1429,3 +1429,11 @@ class ResponsiveLayoutTests(Base):
             self.assertIn(rule, css)
         musteri = self.c_fis.get(reverse("siparis_yeni")).content.decode()
         self.assertNotIn(" yonetici\"", musteri)
+
+
+class HealthEndpointTests(TestCase):
+    def test_health_is_fast_and_touches_no_database(self):
+        with self.assertNumQueries(0):
+            r = Client().get("/saglik/")
+        self.assertEqual((r.status_code, r.content), (200, b"ok"))
+        self.assertEqual(r["Cache-Control"], "no-store")

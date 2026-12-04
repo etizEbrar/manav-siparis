@@ -1,0 +1,21 @@
+# Render'ın ücretsiz planı, 15 dakika istek gelmeyince siteyi uyutur; uyanması ~1 dakika sürer.
+# Bu görev siteyi 5 dakikada bir yoklayarak uyanık tutar. Ücretsiz plan ayda 750 saat verir;
+# bir ay en fazla 744 saattir, yani site 7/24 açık kalabilir.
+# Not: Depo herkese açıkken GitHub Actions ücretsizdir. Depo "Private" yapılırsa bu görev aylık
+# ücretsiz dakikayı aşar; o zaman bu dosyayı silip UptimeRobot gibi bir hizmet kullanın.
+name: Siteyi uyanık tut
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  yokla:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Siteyi yokla
+        run: curl -fsS -o /dev/null -w "HTTP %{http_code}, %{time_total} sn\n" --max-time 150 --retry 2 --retry-delay 10 https://manav-siparis.onrender.com/saglik/

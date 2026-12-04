@@ -9,6 +9,7 @@ urlpatterns = [
     path("giris/", views.GirisView.as_view(), name="giris"),
     path("cikis/", auth_views.LogoutView.as_view(), name="cikis"),
     path("kayit/", views.kayit, name="kayit"),
+    path("saglik/", views.saglik, name="saglik"),
     # Şube
     path("siparis/", yb.order_new, name="siparis_yeni"),
     path("siparis/tekrarla/", yb.order_repeat, name="siparis_tekrarla"),
