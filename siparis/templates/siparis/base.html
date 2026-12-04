@@ -3,7 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#2f5d3a">
+<meta name="theme-color" content="#2f6a3c">
+<link rel="manifest" href="{% static 'siparis/manifest.webmanifest' %}?v={{ static_v }}">
+<link rel="icon" type="image/png" sizes="192x192" href="{% static 'siparis/ikon-192.png' %}">
+<link rel="apple-touch-icon" href="{% static 'siparis/ikon-180.png' %}">
+<meta name="apple-mobile-web-app-title" content="Manav Sipariş">
+<meta name="application-name" content="Manav Sipariş">
 <title>{% block title %}Manav Sipariş{% endblock %}</title>
 <link rel="stylesheet" href="{% static 'siparis/app.css' %}?v={{ static_v }}">
 {% block head %}{% endblock %}
@@ -27,7 +32,7 @@
         <a href="{% url 'siparis_gecmis' %}" {% if request.resolver_match.url_name == 'siparis_gecmis' %}aria-current="page"{% endif %}>Siparişlerim</a>
       {% endif %}
     </nav>
-    <form method="post" action="{% url 'cikis' %}" class="inline cikis">{% csrf_token %}<button class="linkbtn" type="submit">Çıkış</button></form>
+    <form method="post" action="{% url 'cikis' %}" class="inline cikis" onsubmit="return confirm('Çıkış yapılsın mı? Tekrar girmek için kullanıcı adı ve şifre gerekir.')">{% csrf_token %}<button class="linkbtn" type="submit">Çıkış</button></form>
     {% endif %}
   </div>
 </header>

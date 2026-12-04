@@ -1,3 +1,4 @@
+from django.conf import settings
 import hashlib
 from pathlib import Path
 
@@ -22,6 +23,7 @@ def rol(request):
         branch = getattr(user, "branch", None)
     return {
         "static_v": STATIC_V,
+        "manav_telefon": getattr(settings, "MANAV_TELEFON", ""),
         "is_greengrocer": bool(user and user.is_authenticated and user.is_staff),
         "current_branch": branch,
     }

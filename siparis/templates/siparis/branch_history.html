@@ -10,7 +10,7 @@
   {% for o in orders %}
   <li><a href="{% url 'siparis_detay' o.pk %}">
     <span><strong>{{ o.delivery_date|date:"j F l" }}</strong> teslim<br><small class="muted">No. {{ o.number }} · gönderildi {{ o.created_at|date:"j M H:i" }} · {{ o.lines.all|length }} ürün</small></span>
-    <span class="status status-{{ o.status }}">{{ o.get_status_display }}</span>
+    <span class="status status-{{ o.status }}">{{ o|musteri_durum }}</span>
   </a></li>
   {% endfor %}
 </ul>

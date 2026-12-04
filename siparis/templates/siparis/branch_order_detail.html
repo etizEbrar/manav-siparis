@@ -16,7 +16,7 @@
     <div><dt>Sipariş no</dt><dd class="big">{{ order.number }}</dd></div>
     <div><dt>Teslim tarihi</dt><dd class="big">{{ order.delivery_date|date:"j F Y, l" }} <span class="pill">{{ order.delivery_date|gun_farki }}</span></dd></div>
     <div><dt>Gönderilme</dt><dd>{{ order.created_at|date:"j F Y H:i" }}</dd></div>
-    <div><dt>Durum</dt><dd><span class="status status-{{ order.status }}">{{ order.get_status_display }}</span></dd></div>
+    <div><dt>Durum</dt><dd><span class="status status-{{ order.status }}">{{ order|musteri_durum }}</span></dd></div>
   </dl>
   {% include "siparis/_order_lines.html" %}
   {% if order.note %}<div class="note-box"><span class="muted">Not</span><p>{{ order.note|linebreaksbr }}</p></div>{% endif %}

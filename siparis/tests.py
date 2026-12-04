@@ -1418,7 +1418,7 @@ class ResponsiveLayoutTests(Base):
         from pathlib import Path
         admin = self.c_admin.get(reverse("yonetim_panel")).content.decode()
         self.assertIn(" yonetici\"", admin)  # telefonda iki satırlı menü için
-        self.assertRegex(admin, r'</nav>\s*<form method="post" action="/cikis/" class="inline cikis">')  # Çıkış menünün dışında
+        self.assertRegex(admin, r'</nav>\s*<form method="post" action="/cikis/" class="inline cikis"')  # Çıkış menünün dışında
         self.assertIn("↑ Sıraya dön", self.c_admin.get(reverse("yonetim_siparis", args=[
             self.submit(self.c_fis, {self.item(self.fis, "Patates"): "4"}, self.key(self.c_fis)) and Order.objects.get().pk])).content.decode())
         self.assertIn('class="catalog simple kartli"', self.c_admin.get(reverse("yonetim_urunler")).content.decode())
@@ -1469,3 +1469,26 @@ class KeepAwakeConfigTests(TestCase):
             mod.when_ready(mock.Mock(log=log))
             T.assert_not_called()  # UYANIK_TUT=0 ile kapanır
         self.assertIsNone(mod.yokla("http://127.0.0.1:9/saglik/", timeout=1))  # hata siteyi çökertmez
+
+
+class LaunchPolishTests(Base):
+    def test_restaurant_sees_alindi_admin_sees_yeni(self):
+        self.submit(self.c_fis, {self.item(self.fis, "Patates"): "4"}, self.key(self.c_fis))
+        o = Order.objects.get()
+        self.assertContains(self.c_fis.get(reverse("siparis_gecmis")), "Alındı")
+        self.assertContains(self.c_fis.get(reverse("siparis_detay", args=[o.pk])), "Alındı")
+        self.assertContains(self.c_admin.get(reverse("yonetim_panel")), "Yeni")
+
+    def test_logout_asks_and_app_icon_present(self):
+        html = self.c_fis.get(reverse("siparis_yeni")).content.decode()
+        self.assertIn("Çıkış yapılsın mı?", html)
+        self.assertIn("manifest.webmanifest", html)
+        self.assertIn('rel="apple-touch-icon"', html)
+
+    def test_manav_phone_on_login_when_set(self):
+        from django.test import override_settings
+        self.assertContains(Client().get(reverse("giris")), "manavınızı arayın")
+        with override_settings(MANAV_TELEFON="0532 111 22 33"):
+            r = Client().get(reverse("giris"))
+            self.assertContains(r, 'href="tel:05321112233"')
+            self.assertContains(r, "0532 111 22 33")

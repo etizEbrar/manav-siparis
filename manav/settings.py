@@ -37,6 +37,9 @@ if RENDER_EXTERNAL_HOSTNAME:
     ALLOWED_HOSTS.append(RENDER_EXTERNAL_HOSTNAME)
     CSRF_TRUSTED_ORIGINS.append(f"https://{RENDER_EXTERNAL_HOSTNAME}")
 
+# Giriş sayfasında "şifremi unuttum" için gösterilecek manav telefonu (ör. 0532 123 45 67).
+MANAV_TELEFON = os.environ.get("MANAV_TELEFON", "").strip()
+
 # Ziyaretçinin gerçek adresini taşıyan başlık (giriş kilidi ve kayıt sınırı için).
 # Render'da uygulama her isteği Render'ın iç aracısından (127.0.0.1) görür; gerçek adresi Cloudflare
 # CF-Connecting-IP başlığında verir ve bu başlığı sahte göndermeye çalışan isteği reddeder (403;

@@ -51,3 +51,12 @@ def telefon(value):
     if len(s) == 11 and s.isdigit() and s.startswith("0"):
         return f"{s[:4]} {s[4:7]} {s[7:9]} {s[9:]}"
     return s
+
+
+MUSTERI_DURUM = {"yeni": "Alındı"}
+
+
+@register.filter
+def musteri_durum(order):
+    """Restoranın gördüğü durum adı: manav için "Yeni" olan sipariş restorana "Alındı" görünür."""
+    return MUSTERI_DURUM.get(order.status, order.get_status_display())
