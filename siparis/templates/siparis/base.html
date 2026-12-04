@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="{% static 'siparis/app.css' %}?v={{ static_v }}">
 {% block head %}{% endblock %}
 </head>
-<body class="{% block bodyclass %}{% endblock %}" data-saat="{% now 'G' %}">
+<body class="{% block bodyclass %}{% endblock %}{% if is_greengrocer %} yonetici{% endif %}" data-saat="{% now 'G' %}">
 <header class="topbar no-print">
   <div class="topbar-in">
     <a class="brand" href="{% url 'yonlendir' %}">
@@ -16,7 +16,7 @@
       {% if current_branch %}<span>{{ current_branch.name }}</span>{% elif is_greengrocer %}<span>Manav · Yönetim</span>{% else %}<span>Manav Sipariş</span>{% endif %}
     </a>
     {% if user.is_authenticated %}
-    <nav class="nav">
+    <nav class="nav" aria-label="Ana menü">
       {% if is_greengrocer %}
         <a href="{% url 'yonetim_panel' %}" {% if request.resolver_match.url_name == 'yonetim_panel' %}aria-current="page"{% endif %}>Siparişler</a>
         <a href="{% url 'yonetim_satin_alma' %}" {% if request.resolver_match.url_name == 'yonetim_satin_alma' %}aria-current="page"{% endif %}>Satın alma</a>
@@ -26,8 +26,8 @@
         <a href="{% url 'siparis_yeni' %}" {% if request.resolver_match.url_name == 'siparis_yeni' %}aria-current="page"{% endif %}>Yeni sipariş</a>
         <a href="{% url 'siparis_gecmis' %}" {% if request.resolver_match.url_name == 'siparis_gecmis' %}aria-current="page"{% endif %}>Siparişlerim</a>
       {% endif %}
-      <form method="post" action="{% url 'cikis' %}" class="inline">{% csrf_token %}<button class="linkbtn" type="submit">Çıkış</button></form>
     </nav>
+    <form method="post" action="{% url 'cikis' %}" class="inline cikis">{% csrf_token %}<button class="linkbtn" type="submit">Çıkış</button></form>
     {% endif %}
   </div>
 </header>
@@ -35,6 +35,7 @@
   {% if messages %}<div class="messages no-print">{% for m in messages %}<p class="msg msg-{{ m.tags }}" role="status">{{ m }}</p>{% endfor %}</div>{% endif %}
   {% block content %}{% endblock %}
 </main>
+<script>(function(){var a=document.querySelector(".nav a[aria-current]");if(a&&a.scrollIntoView&&window.innerWidth<=760){a.scrollIntoView({block:"nearest",inline:"center"});}})();</script>
 <script>(function(){var h=+document.body.dataset.saat;document.body.classList.add(h>=4&&h<10?"vakit-hal":(h>=17||h<4)?"vakit-aksam":"vakit-gun");})();</script>
 {% block scripts %}{% endblock %}
 </body>

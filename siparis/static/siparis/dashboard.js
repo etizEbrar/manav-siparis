@@ -3,6 +3,11 @@
   "use strict";
   var list = document.getElementById("siparis-satirlari");
   if (!list) return;
+  // Telefonda/tablette liste fişin üstünde kalır: bir siparişe dokununca doğrudan fişe kaydır.
+  if (window.matchMedia && window.matchMedia("(max-width: 860px)").matches && /\/yonetim\/siparis\/\d+\//.test(location.pathname)) {
+    var secili = document.querySelector(".secili");
+    if (secili && secili.scrollIntoView) secili.scrollIntoView({ block: "start" });
+  }
   function pollUrl() {
     var q = new URLSearchParams(window.location.search);
     if (list.dataset.secili) q.set("siparis", list.dataset.secili); else q.set("bos", "1");

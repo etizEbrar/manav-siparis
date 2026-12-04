@@ -1411,3 +1411,21 @@ class ClientIpTests(TestCase):
             self.assertEqual(saldirgan.post(reverse("giris"), {"username": "karakoy", "password": PASSWORD}).status_code, 429)
             restoran = Client(HTTP_CF_CONNECTING_IP="88.230.10.20")
             self.assertEqual(restoran.post(reverse("giris"), {"username": "karakoy", "password": PASSWORD}).status_code, 302)
+
+
+class ResponsiveLayoutTests(Base):
+    def test_header_and_tables_have_phone_layout_hooks(self):
+        from pathlib import Path
+        admin = self.c_admin.get(reverse("yonetim_panel")).content.decode()
+        self.assertIn(" yonetici\"", admin)  # telefonda iki satırlı menü için
+        self.assertRegex(admin, r'</nav>\s*<form method="post" action="/cikis/" class="inline cikis">')  # Çıkış menünün dışında
+        self.assertIn("↑ Sıraya dön", self.c_admin.get(reverse("yonetim_siparis", args=[
+            self.submit(self.c_fis, {self.item(self.fis, "Patates"): "4"}, self.key(self.c_fis)) and Order.objects.get().pk])).content.decode())
+        self.assertIn('class="catalog simple kartli"', self.c_admin.get(reverse("yonetim_urunler")).content.decode())
+        self.assertIn('class="orders musteri-tablo"', self.c_admin.get(reverse("yonetim_subeler")).content.decode())
+        self.assertIn('class="catalog kartli genis"', self.c_admin.get(reverse("yonetim_katalog", args=[self.fis.pk])).content.decode())
+        css = (Path(__file__).resolve().parent / "static" / "siparis" / "app.css").read_text()
+        for rule in ("table.kartli tbody tr", ".slip-table.purchase tbody tr", "body.yonetici .nav", "body:not(.yonetici) .nav"):
+            self.assertIn(rule, css)
+        musteri = self.c_fis.get(reverse("siparis_yeni")).content.decode()
+        self.assertNotIn(" yonetici\"", musteri)

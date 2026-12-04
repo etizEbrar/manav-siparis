@@ -32,7 +32,7 @@
     <tbody>
     {% for r in rows %}
       <tr><td class="c-no">{{ forloop.counter }}</td><td class="c-name">{{ r.product.name }}</td><td class="num c-qty">{{ r.total|miktar }}</td><td class="c-unit">{{ r.unit }}</td>
-        <td class="parts">{% for b, q, u in r.parts %}<span>{{ b }}: {{ q|miktar }} {{ u|birim }}</span>{% if not forloop.last %} · {% endif %}{% endfor %}</td><td class="c-check"><span class="box"></span></td></tr>
+        <td class="parts" data-label="Müşterilere göre">{% for b, q, u in r.parts %}<span>{{ b }}: {{ q|miktar }} {{ u|birim }}</span>{% if not forloop.last %} · {% endif %}{% endfor %}</td><td class="c-check"><span class="box"></span></td></tr>
     {% endfor %}
     </tbody>
   </table>

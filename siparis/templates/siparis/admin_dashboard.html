@@ -43,6 +43,7 @@
 
   <section class="secili" aria-label="Seçili sipariş">
     {% if selected %}
+      <a class="btn btn-ghost btn-sm sadece-dar no-print" href="#siparis-satirlari">↑ Sıraya dön</a>
       <div class="fis-arac no-print">
         <button type="button" class="btn btn-primary btn-lg" onclick="window.print()">Hazırlama fişini yazdır</button>
         <a class="btn" href="{% url 'yonetim_siparis_excel' selected.pk %}">Excel’e indir</a>

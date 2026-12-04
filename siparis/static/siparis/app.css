@@ -394,3 +394,137 @@ details.card summary { cursor: pointer; min-height: 32px; display: flex; align-i
 .check-all { display: inline-flex; flex-direction: column; align-items: center; gap: 2px; cursor: pointer; }
 .check-all input { width: 22px; height: 22px; min-height: 0; accent-color: var(--leaf); }
 .check-all small { font-weight: 500; }
+
+/* ===================== Duyarlı (responsive) düzen ===================== */
+.topbar-in .nav { margin-left: auto; }
+.cikis { display: inline-flex; }
+.sadece-dar { display: none; }
+.check { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; cursor: pointer; }
+details > summary { min-height: 44px; }
+.eyebrow a { display: inline-block; padding: 10px 0; }
+.pending-list a[href^="tel:"], .muted a[href^="tel:"] { display: inline-block; padding: 8px 0; }
+img, svg, video { max-width: 100%; }
+input, select, textarea { max-width: 100%; }
+
+/* Tablet ve küçük dizüstü: manav paneli tek sütuna iner, fiş ortada kalır */
+@media (max-width: 860px) {
+  .kuyruk-liste { max-height: none; }
+  .sadece-dar { display: inline-flex; margin-bottom: 10px; }
+  .ust-sag { align-items: flex-start; }
+  .kuyruk-ust { align-items: flex-start; }
+}
+
+/* Telefon: manav panelinin üst menüsü iki satır (ad + Çıkış / kaydırılabilen sekmeler) */
+@media (max-width: 760px) {
+  body.yonetici .topbar { position: static; }
+  body.yonetici .topbar-in { flex-wrap: wrap; row-gap: 0; padding: 4px 12px 0; }
+  body.yonetici .brand { order: 1; flex: 1 1 auto; min-width: 0; }
+  body.yonetici .cikis { order: 2; }
+  body.yonetici .nav {
+    order: 3; flex: 1 0 100%; margin: 0 -12px; padding: 0 8px 6px;
+    flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none;
+  }
+  body.yonetici .nav::-webkit-scrollbar { display: none; }
+  body.yonetici .nav a { flex: 0 0 auto; padding: 0 14px; font-size: .95rem; }
+  .page-head h1, .kuyruk-ust h1 { font-size: 1.35rem; }
+  .card { padding: 14px; }
+  .grid-form { grid-template-columns: 1fr; }
+  .filters { grid-template-columns: 1fr; }
+  .slip-toolbar, .toolbar-actions, .inline-form { width: 100%; }
+  .toolbar-actions .btn { flex: 1 1 auto; }
+  .fis-arac .btn { flex: 1 1 auto; }
+  .durum .seg { flex: 1 1 40%; }
+  .row-actions { white-space: normal; }
+}
+
+/* Telefon: tablolar karta dönüşür (yana kaydırma yok) — yalnızca ekranda, baskı değişmez */
+@media screen and (max-width: 640px) {
+  /* Ürün listesi ve müşteriye özel liste */
+  table.kartli, table.kartli tbody { display: block; width: 100%; }
+  table.kartli thead tr { display: flex; justify-content: flex-end; }
+  table.kartli thead th { display: none; border: 0; }
+  table.catalog.simple.kartli thead th:last-child { display: block; }
+  table.kartli tbody tr {
+    display: grid; gap: 6px 10px; align-items: end; padding: 12px; border-bottom: 1px solid var(--line);
+    grid-template-columns: 64px 1fr 56px; grid-template-areas: "ad ad ad" "sira birim cikar";
+  }
+  table.kartli.genis tbody tr {
+    grid-template-columns: 64px 1fr 64px;
+    grid-template-areas: "ad ad ad" "sira birim dogru" "ortak ortak cikar";
+  }
+  table.kartli tbody td { display: block; padding: 0; border: 0; width: auto !important; }
+  table.kartli td.td-ad { grid-area: ad; }
+  table.kartli td.c-pos { grid-area: sira; }
+  table.kartli td.td-birim { grid-area: birim; }
+  table.kartli td.td-dogru { grid-area: dogru; }
+  table.kartli td.td-ortak { grid-area: ortak; }
+  table.kartli td.td-cikar { grid-area: cikar; }
+  table.kartli td[data-label]::before { content: attr(data-label); display: block; font-size: .75rem; font-weight: 600; color: var(--ink-2); margin-bottom: 2px; text-align: left; }
+  table.kartli td.center { text-align: center; }
+  table.kartli td.center::before { text-align: center; }
+  table.kartli .pos { width: 100%; }
+  table.kartli select, table.kartli input:not([type=checkbox]) { width: 100%; }
+  table.kartli .movers { display: none; }
+  table.kartli tr.needs-review { box-shadow: inset 4px 0 0 var(--warn); }
+  table.kartli td.empty-row { grid-column: 1 / -1; }
+
+  /* Müşteriler tablosu */
+  table.musteri-tablo thead { display: none; }
+  table.musteri-tablo, table.musteri-tablo tbody { display: block; }
+  table.musteri-tablo tbody tr {
+    display: grid; gap: 2px 12px; padding: 12px 14px; border-bottom: 1px solid var(--line);
+    grid-template-columns: 1fr auto; grid-template-areas: "ad durum" "kul kul" "son say";
+  }
+  table.musteri-tablo td { display: block; padding: 0; border: 0; }
+  table.musteri-tablo td:first-child { grid-area: ad; }
+  table.musteri-tablo td:nth-child(3) { grid-area: durum; }
+  table.musteri-tablo td.td-kul { grid-area: kul; font-size: .9rem; }
+  table.musteri-tablo td.td-son { grid-area: son; font-size: .85rem; }
+  table.musteri-tablo td.td-say { grid-area: say; font-size: .85rem; text-align: right; }
+  table.musteri-tablo td.td-say::before { content: "Sipariş: "; color: var(--ink-2); }
+  table.musteri-tablo td.td-son::before { content: "Son: "; }
+  table.musteri-tablo td.td-ac { display: none; }
+  table.musteri-tablo td:first-child a { display: inline-block; padding: 6px 0; }
+  table.musteri-tablo td.empty-row { grid-column: 1 / -1; }
+  .table-wrap { overflow-x: visible; }
+
+  /* Satın alma listesi */
+  .slip { padding: 12px; }
+  .slip-branch { font-size: 1.35rem; }
+  .slip-table.purchase, .slip-table.purchase tbody { display: block; width: 100%; }
+  .slip-table.purchase thead { display: none; }
+  .slip-table.purchase tbody tr {
+    display: grid; grid-template-columns: 1fr auto auto; grid-template-areas: "ad miktar birim" "parca parca parca";
+    gap: 2px 6px; padding: 10px 0; border-bottom: 1px solid #000;
+  }
+  .slip-table.purchase td { display: block; border: 0; padding: 0; width: auto !important; }
+  .slip-table.purchase td.c-no, .slip-table.purchase td.c-check { display: none; }
+  .slip-table.purchase td.c-name { grid-area: ad; font-size: 1.05rem; }
+  .slip-table.purchase td.c-qty { grid-area: miktar; font-size: 1.15rem; }
+  .slip-table.purchase td.c-unit { grid-area: birim; align-self: center; }
+  .slip-table.purchase td.parts { grid-area: parca; color: #333; }
+}
+details.card > summary, .suz > summary { min-height: 44px; }
+.eyebrow a { padding: 12px 0; }
+.pending-list a[href^="tel:"], .muted a[href^="tel:"] { padding: 12px 0; }
+.check-all { min-width: 44px; min-height: 44px; justify-content: center; }
+@media screen and (max-width: 640px) {
+  table.musteri-tablo td:first-child a { padding: 10px 0; }
+}
+
+/* Telefon: restoran ekranında da başlık iki satır — restoranın adı kesilmeden görünsün */
+@media (max-width: 560px) {
+  body:not(.yonetici) .topbar-in { flex-wrap: wrap; row-gap: 0; padding: 4px 12px 0; }
+  body:not(.yonetici) .brand { order: 1; flex: 1 1 auto; min-width: 0; }
+  body:not(.yonetici) .brand span:last-child { white-space: normal; overflow: visible; line-height: 1.2; }
+  body:not(.yonetici) .cikis { order: 2; }
+  body:not(.yonetici) .nav { order: 3; flex: 1 0 100%; margin: 0; padding: 0 0 6px; gap: 6px; }
+  body:not(.yonetici) .nav a { flex: 1 1 0; justify-content: center; font-size: .95rem; }
+}
+@media (max-width: 760px) {
+  body.yonetici .brand { flex: 1 1 0%; }
+}
+@media (max-width: 560px) {
+  body:not(.yonetici) .brand { flex: 1 1 0%; }
+  body:not(.yonetici) .cikis { align-self: flex-start; }
+}

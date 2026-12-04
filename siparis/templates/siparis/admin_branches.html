@@ -45,17 +45,17 @@
 </section>
 
 <div class="table-wrap card">
-<table class="orders">
+<table class="orders musteri-tablo">
   <thead><tr><th>Müşteri</th><th>Kullanıcı adı</th><th>Giriş</th><th>Son sipariş</th><th class="num">Sipariş</th><th></th></tr></thead>
   <tbody>
   {% for b in branches %}
     <tr>
       <td><a href="{% url 'yonetim_sube' b.pk %}"><strong>{{ b.name }}</strong></a></td>
-      <td><code>{{ b.user.username }}</code></td>
+      <td class="td-kul" data-label="Kullanıcı adı"><code>{{ b.user.username }}</code></td>
       <td>{% if b.user.is_active %}<span class="status status-hazir">Açık</span>{% else %}<span class="status status-kapali">Kapalı</span>{% endif %}</td>
-      <td class="muted">{% if b.last_order %}{{ b.last_order|date:"j M H:i" }}{% else %}—{% endif %}</td>
-      <td class="num">{{ b.order_count }}</td>
-      <td><div class="row-actions"><a class="btn btn-sm" href="{% url 'yonetim_sube' b.pk %}">Aç</a></div></td>
+      <td class="muted td-son" data-label="Son sipariş">{% if b.last_order %}{{ b.last_order|date:"j M H:i" }}{% else %}—{% endif %}</td>
+      <td class="num td-say" data-label="Sipariş">{{ b.order_count }}</td>
+      <td class="td-ac"><div class="row-actions"><a class="btn btn-sm" href="{% url 'yonetim_sube' b.pk %}">Aç</a></div></td>
     </tr>
   {% empty %}<tr><td colspan="6" class="empty-row">Henüz müşteri yok. Yukarıdan ekleyin ya da restoranlar giriş sayfasındaki “Kayıt olun” ile kendileri kayıt olsun.</td></tr>{% endfor %}
   </tbody>

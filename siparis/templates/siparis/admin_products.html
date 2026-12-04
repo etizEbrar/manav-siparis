@@ -34,15 +34,15 @@
 
 <form method="post" id="liste-formu">{% csrf_token %}<input type="hidden" name="action" value="save">
 <div class="table-wrap card">
-<table class="catalog simple">
+<table class="catalog simple kartli">
   <thead><tr><th class="c-pos">Sıra</th><th>Ürün</th><th>Birim</th><th class="center"><label class="check-all">Çıkar<br><input type="checkbox" id="hepsini-cikar" aria-label="Tümünü çıkarmak için işaretle"><small>Tümü</small></label></th></tr></thead>
   <tbody>
   {% for p in items %}
     <tr>
-      <td class="c-pos"><input class="pos" name="pos_{{ p.pk }}" value="{{ forloop.counter }}" inputmode="numeric" aria-label="{{ p.name }} sırası"></td>
-      <td><input name="name_{{ p.pk }}" value="{{ p.name }}" aria-label="Ürün adı"></td>
-      <td><select name="unit_{{ p.pk }}" aria-label="{{ p.name }} birimi">{% for v, l in unit_choices %}<option value="{{ v }}" {% if p.unit == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></td>
-      <td class="center"><label class="check"><input type="checkbox" name="remove_{{ p.pk }}"><span class="sr-only">{{ p.name }} listeden çıkar</span></label></td>
+      <td class="c-pos" data-label="Sıra"><input class="pos" name="pos_{{ p.pk }}" value="{{ forloop.counter }}" inputmode="numeric" aria-label="{{ p.name }} sırası"></td>
+      <td class="td-ad"><input name="name_{{ p.pk }}" value="{{ p.name }}" aria-label="Ürün adı"></td>
+      <td class="td-birim" data-label="Birim"><select name="unit_{{ p.pk }}" aria-label="{{ p.name }} birimi">{% for v, l in unit_choices %}<option value="{{ v }}" {% if p.unit == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></td>
+      <td class="center td-cikar" data-label="Çıkar"><label class="check"><input type="checkbox" name="remove_{{ p.pk }}"><span class="sr-only">{{ p.name }} listeden çıkar</span></label></td>
     </tr>
   {% empty %}<tr><td colspan="4" class="empty-row">Liste boş. Yukarıdan ürün ekleyin.</td></tr>{% endfor %}
   </tbody>
