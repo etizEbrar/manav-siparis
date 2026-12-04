@@ -1437,3 +1437,35 @@ class HealthEndpointTests(TestCase):
             r = Client().get("/saglik/")
         self.assertEqual((r.status_code, r.content), (200, b"ok"))
         self.assertEqual(r["Cache-Control"], "no-store")
+
+
+class KeepAwakeConfigTests(TestCase):
+    def _conf(self):
+        import importlib.util
+        from pathlib import Path
+        path = Path(__file__).resolve().parent.parent / "gunicorn.conf.py"
+        spec = importlib.util.spec_from_file_location("gunicorn_conf_test", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    def test_starts_only_on_render_and_pings_health(self):
+        import os
+        from unittest import mock
+        mod = self._conf()
+        self.assertLess(mod.ARALIK_DAKIKA, 15)  # Render 15 dakikada uyutur
+        log = mock.Mock()
+        with mock.patch.dict(os.environ, {"RENDER_EXTERNAL_HOSTNAME": "", "UYANIK_TUT": "1"}), \
+                mock.patch.object(mod.threading, "Thread") as T:
+            mod.when_ready(mock.Mock(log=log))
+            T.assert_not_called()  # yerelde çalışmaz
+        with mock.patch.dict(os.environ, {"RENDER_EXTERNAL_HOSTNAME": "manav-siparis.onrender.com", "UYANIK_TUT": "1"}), \
+                mock.patch.object(mod.threading, "Thread") as T:
+            mod.when_ready(mock.Mock(log=log))
+            self.assertEqual(T.call_args.kwargs["args"][0], "https://manav-siparis.onrender.com/saglik/")
+            T.return_value.start.assert_called_once()
+        with mock.patch.dict(os.environ, {"RENDER_EXTERNAL_HOSTNAME": "x.onrender.com", "UYANIK_TUT": "0"}), \
+                mock.patch.object(mod.threading, "Thread") as T:
+            mod.when_ready(mock.Mock(log=log))
+            T.assert_not_called()  # UYANIK_TUT=0 ile kapanır
+        self.assertIsNone(mod.yokla("http://127.0.0.1:9/saglik/", timeout=1))  # hata siteyi çökertmez
