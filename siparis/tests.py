@@ -1488,7 +1488,7 @@ class LaunchPolishTests(Base):
     def test_manav_phone_on_login_when_set(self):
         from django.test import override_settings
         self.assertContains(Client().get(reverse("giris")), "manavınızı arayın")
-        with override_settings(MANAV_TELEFON="0532 111 22 33"):
+        with override_settings(MANAV_TELEFON="0532 111 22 33", MANAV_ADI="Ali"):
             r = Client().get(reverse("giris"))
             self.assertContains(r, 'href="tel:05321112233"')
-            self.assertContains(r, "0532 111 22 33")
+            self.assertContains(r, "Ali · 0532 111 22 33")

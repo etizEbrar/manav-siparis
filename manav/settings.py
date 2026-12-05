@@ -39,6 +39,7 @@ if RENDER_EXTERNAL_HOSTNAME:
 
 # Giriş sayfasında "şifremi unuttum" için gösterilecek manav telefonu (ör. 0532 123 45 67).
 MANAV_TELEFON = os.environ.get("MANAV_TELEFON", "").strip()
+MANAV_ADI = os.environ.get("MANAV_ADI", "").strip()  # ör. "Evren"
 
 # Ziyaretçinin gerçek adresini taşıyan başlık (giriş kilidi ve kayıt sınırı için).
 # Render'da uygulama her isteği Render'ın iç aracısından (127.0.0.1) görür; gerçek adresi Cloudflare

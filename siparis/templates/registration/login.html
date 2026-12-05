@@ -21,7 +21,7 @@
     <button class="btn btn-primary btn-block" type="submit">Giriş yap</button>
   </form>
   <p class="center">Hesabınız yok mu? <a href="{% url 'kayit' %}"><strong>Kayıt olun</strong></a></p>
-  <p class="muted small center">Şifrenizi unuttuysanız {% if manav_telefon %}manavı arayın: <a href="tel:{{ manav_telefon|cut:' ' }}"><strong>{{ manav_telefon }}</strong></a>{% else %}manavınızı arayın{% endif %}.</p>
+  <p class="muted small center">Şifrenizi unuttuysanız {% if manav_telefon %}arayın: <a href="tel:{{ manav_telefon|cut:' ' }}"><strong>{% if manav_adi %}{{ manav_adi }} · {% endif %}{{ manav_telefon }}</strong></a>{% else %}manavınızı arayın{% endif %}.</p>
 </section>
 {% endblock %}
 {% block scripts %}<script>

@@ -24,6 +24,7 @@ def rol(request):
     return {
         "static_v": STATIC_V,
         "manav_telefon": getattr(settings, "MANAV_TELEFON", ""),
+        "manav_adi": getattr(settings, "MANAV_ADI", ""),
         "is_greengrocer": bool(user and user.is_authenticated and user.is_staff),
         "current_branch": branch,
     }
