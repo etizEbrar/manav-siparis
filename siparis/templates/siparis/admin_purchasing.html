@@ -11,8 +11,9 @@
     <a class="btn btn-ghost btn-sm" href="?tarih={{ tomorrow|date:'Y-m-d' }}">Yarın</a>
     <noscript><button class="btn btn-sm" type="submit">Göster</button></noscript>
   </form>
+  <p class="muted small no-print yazici-notu">Bu listeyi normal (A4) yazıcıdan basın; fiş yazıcısı dar kalır.</p>
   <div class="toolbar-actions">
-    <button type="button" class="btn btn-primary" onclick="window.print()">Listeyi yazdır</button>
+    <button type="button" class="btn btn-primary" onclick="window.print()" title="A4 yazıcıdan basın">Listeyi yazdır</button>
     <a class="btn" href="{% url 'yonetim_satin_alma_excel' %}?tarih={{ date|date:'Y-m-d' }}">Excel’e indir</a>
     {% if orders %}<a class="btn" href="{% url 'yonetim_fisler_excel' %}?tarih={{ date|date:'Y-m-d' }}">Günün tüm fişleri (Excel)</a>{% endif %}
   </div>
@@ -32,7 +33,7 @@
     <tbody>
     {% for r in rows %}
       <tr><td class="c-no">{{ forloop.counter }}</td><td class="c-name">{{ r.product.name }}</td><td class="num c-qty">{{ r.total|miktar }}</td><td class="c-unit">{{ r.unit }}</td>
-        <td class="parts" data-label="Müşterilere göre">{% for b, q, u in r.parts %}<span>{{ b }}: {{ q|miktar }} {{ u|birim }}</span>{% if not forloop.last %} · {% endif %}{% endfor %}</td><td class="c-check"><span class="box"></span></td></tr>
+        <td class="parts" data-label="Müşterilere göre">{% for b, q, u in r.parts %}<span{% if q|cok_yuksek:u %} class="teyit"{% endif %}>{{ b }}: {{ q|miktar }} {{ u|birim }}{% if q|cok_yuksek:u %} (!) teyit edin{% endif %}</span>{% if not forloop.last %} · {% endif %}{% endfor %}</td><td class="c-check"><span class="box"></span></td></tr>
     {% endfor %}
     </tbody>
   </table>

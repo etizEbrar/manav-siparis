@@ -4,16 +4,17 @@
 {% block content %}
 <div class="page-head"><div><p class="eyebrow"><a href="{% url 'yonetim_subeler' %}">← Müşteriler</a></p><h1>{{ branch.name }}</h1>
 <p class="muted">Kullanıcı adı: <code>{{ branch.user.username }}</code> ·{% if branch.phone %} Tel: <a href="tel:{{ branch.phone }}">{{ branch.phone|telefon }}</a> ·{% endif %}
-{% if branch.user.is_active %}<span class="status status-hazir">Giriş açık</span>{% else %}<span class="status status-kapali">Giriş kapalı</span>{% endif %}</p></div></div>
+{% if branch.user.is_active %}<span class="status status-hazir">Giriş açık</span>{% else %}<span class="status status-kapali">Giriş kapalı</span>{% endif %}</p>
+{% if not branch.user.is_active and has_password %}<form method="post" class="inline">{% csrf_token %}<button class="btn btn-primary" name="action" value="activate" type="submit">Girişi aç</button></form>{% endif %}</div></div>
 {% if errors %}<div class="alert alert-error" role="alert">{% for e in errors %}<p>{{ e }}</p>{% endfor %}</div>{% endif %}
 
 <section class="card form-card">
   <h2>{% if has_password %}Şifreyi değiştir{% else %}Şifre belirle ve girişi aç{% endif %}</h2>
   <form method="post" class="grid-form">{% csrf_token %}<input type="hidden" name="action" value="password">
-    <label class="field"><span>Yeni şifre <small class="muted">(en az 8 karakter)</small></span><input type="text" name="password" autocomplete="off" required></label>
+    <label class="field"><span>Yeni şifre <small class="muted">(en az 8 karakter; kullanıcı adına benzemesin)</small></span><input type="text" name="password" autocomplete="off" required></label>
     <div><button class="btn btn-primary" type="submit">Şifreyi kaydet</button></div>
   </form>
-  <p class="muted small">Şifreyi müşteriye iletin. Şifre değişince eski oturumları kapanır.</p>
+  <p class="muted small">Şifreyi restorana iletin. Restoran çok fazla yanlış şifre denediği için kilitlendiyse yeni şifre verin; kilit hemen kalkar.</p>
 </section>
 
 <section class="card">
@@ -36,8 +37,6 @@
         <button class="btn btn-danger" name="action" value="deactivate" type="submit"
           onclick="return confirm('{{ branch.name|escapejs }} girişi kapatılsın mı? Müşteri giriş yapıp sipariş veremez. Sonra buradan tekrar açabilirsiniz.')">Girişi kapat</button>
         <span class="muted small">Müşteri artık giriş yapamaz; eski siparişleri silinmez.</span>
-      {% elif has_password %}
-        <button class="btn btn-primary" name="action" value="activate" type="submit">Girişi aç</button>
       {% endif %}
     </form>
     <form method="post">{% csrf_token %}

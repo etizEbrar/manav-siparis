@@ -26,7 +26,7 @@
       {% include "siparis/_admin_order_rows.html" %}
     </ol>
     <details class="suz" {% if filters_on %}open{% endif %}>
-      <summary>Süz{% if filters_on %} (açık){% endif %}</summary>
+      <summary>Filtrele{% if filters_on %} (açık){% endif %}</summary>
       <form method="get" class="suz-form">
         {% if filters.liste == "teslim" %}<input type="hidden" name="liste" value="teslim">{% endif %}
         <label class="field"><span>Müşteri</span><select name="sube"><option value="">Hepsi</option>
@@ -34,7 +34,7 @@
         <label class="field"><span>Teslim tarihi</span><input type="date" name="tarih" value="{{ filters.tarih }}"></label>
         <label class="field"><span>Durum</span><select name="durum"><option value="">Hepsi</option>
           {% for v, l in statuses %}<option value="{{ v }}" {% if filters.durum == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>
-        <div class="suz-dugmeler"><button class="btn btn-sm btn-primary" type="submit">Süz</button>
+        <div class="suz-dugmeler"><button class="btn btn-sm btn-primary" type="submit">Filtrele</button>
           {% if filters_on %}<a class="btn btn-sm btn-ghost" href="{% url 'yonetim_panel' %}{% if filters.liste == 'teslim' %}?liste=teslim{% endif %}">Temizle</a>{% endif %}
           {% if filters.tarih %}<a class="btn btn-sm btn-ghost" href="{% url 'yonetim_fisler_excel' %}?tarih={{ filters.tarih }}">Bu günün tüm fişleri (Excel)</a>{% endif %}</div>
       </form>
@@ -57,11 +57,13 @@
         {% endfor %}
       </form>
       <p class="durum-aciklama muted small no-print">Hazırlanıyor: toplamaya başladınız · Hazır: toplandı, yola çıkacak · Teslim edildi: restorana bırakıldı, listeden çıkar. Restoran da bu durumu görür.</p>
+      {% if kardesler %}<div class="alert alert-warn no-print" role="status"><p><strong>{{ selected.branch_name }}</strong> için {{ selected.delivery_date|date:"j F l" }} teslimli {{ kardesler|length|add:1 }} sipariş var. Birlikte hazırlayın:
+        {% for k in kardesler %}<a href="{% url 'yonetim_siparis' k.pk %}{% if filter_qs %}?{{ filter_qs }}{% endif %}">No {{ k.number }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</p></div>{% endif %}
       {% include "siparis/_fis.html" with order=selected %}
       <p class="muted small no-print center">Geldi: {{ selected.created_at|date:"j F Y H:i" }}{% if selected.status_changed_at %} · durum değişti: {{ selected.status_changed_at|date:"j F H:i" }}{% endif %}</p>
     {% else %}
-      <div class="secili-bos no-print"><p><strong id="secili-bos-baslik">{% if orders %}Soldan bir sipariş seçin.{% elif filters_on %}Süzgece uyan sipariş yok.{% elif filters.liste == "teslim" %}Henüz teslim edilen sipariş yok.{% else %}Şu an bekleyen sipariş yok.{% endif %}</strong></p>
-        <p class="muted">Sipariş gelince solda sırayla görünür; tıklayınca fişi burada açılır.</p></div>
+      <div class="secili-bos no-print"><p><strong id="secili-bos-baslik">{% if orders %}Soldan bir sipariş seçin.{% elif filters_on %}Filtreye uyan sipariş yok.{% elif filters.liste == "teslim" %}Henüz teslim edilen sipariş yok.{% else %}Şu an bekleyen sipariş yok.{% endif %}</strong></p>
+        <p class="muted">{% if filters.liste == "teslim" %}Teslim edildi dediğiniz siparişler burada görünür.{% else %}Sipariş gelince solda sırayla görünür; tıklayınca fişi burada açılır.{% endif %}</p></div>
     {% endif %}
   </section>
 </div>

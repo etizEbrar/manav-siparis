@@ -242,7 +242,12 @@ def purchasing_rows(delivery_date: date, statuses=None):
         if row is None:
             row = rows[key] = PurchaseRow(product=product, unit_code=unit_code)
         row.total += qty
-        row.parts.append((line.order.branch_name, line.quantity, line.unit))
+        for i, (b, q, u) in enumerate(row.parts):  # aynı müşteri + birim tek pay olarak yazılsın
+            if b == line.order.branch_name and u == line.unit:
+                row.parts[i] = (b, q + line.quantity, u)
+                break
+        else:
+            row.parts.append((line.order.branch_name, line.quantity, line.unit))
     result = list(rows.values())
     result.sort(key=lambda r: (_sort_key(r.product.name), r.unit_code))
     return result

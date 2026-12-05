@@ -18,7 +18,7 @@
     <label class="field"><span>Kullanıcı adı <small class="muted">(girişte kullanacağınız ad)</small></span>
       <input name="username" value="{{ form.username }}" required autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="username" placeholder="ör. karakoy" {% if errors.username %}aria-invalid="true"{% endif %} aria-describedby="e-username">
       {% if errors.username %}<span class="field-error" id="e-username">{{ errors.username }}</span>{% endif %}</label>
-    <label class="field"><span>Şifre <small class="muted">(en az 8 karakter, harf ve rakam)</small></span>
+    <label class="field"><span>Şifre <small class="muted">(en az 8 karakter; kullanıcı adınıza benzemesin)</small></span>
       <span class="pw-row"><input type="password" name="password" id="sifre" required autocomplete="new-password" {% if errors.password %}aria-invalid="true"{% endif %} aria-describedby="e-password">
       <button type="button" class="btn btn-ghost btn-sm" id="sifre-goster" aria-controls="sifre">Göster</button></span>
       {% if errors.password %}<span class="field-error" id="e-password">{{ errors.password }}</span>{% endif %}</label>

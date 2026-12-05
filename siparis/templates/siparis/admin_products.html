@@ -16,7 +16,7 @@
 </script>{% endblock %}
 {% block content %}
 <div class="page-head"><div><p class="eyebrow">Ürün listesi</p><h1>Ortak ürün listesi</h1>
-<p class="muted">Burada yaptığınız değişiklik {{ customer_count }} müşterinin hepsinin sipariş ekranına hemen yansır. Eski siparişler değişmez.</p></div></div>
+<p class="muted">{% if customer_count %}Burada yaptığınız değişiklik {{ customer_count }} müşterinin hepsinin sipariş ekranına hemen yansır.{% else %}Henüz müşteri yok. Müşteriler kayıt olunca bu listeyi görür.{% endif %} Eski siparişler değişmez.</p></div></div>
 {% if errors %}<div class="alert alert-error" role="alert">{% for e in errors %}<p>{{ e }}</p>{% endfor %}</div>{% endif %}
 
 <section class="card form-card">

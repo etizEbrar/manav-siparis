@@ -38,6 +38,18 @@
     window.addEventListener("pageshow", function (e) {
       if (e.persisted && alreadySent(branch, keyInput.value)) window.location.replace(form.action);
     });
+    // Sayfa dün açık bırakıldıysa "Bugün/Yarın" düğmeleri eski günü gösterir: gün değişmişse
+    // yazılanları sakla ve sayfayı yenile (taslak geri gelir, düğmeler bugüne göre olur).
+    function dayChanged() {
+      var today = form.dataset.bugun;
+      try { return !!today && new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Istanbul" }) !== today; }
+      catch (e) { return false; }
+    }
+    function reloadIfNewDay() {
+      if (document.visibilityState !== "hidden" && dayChanged()) { saveDraft(); window.location.replace(form.action); }
+    }
+    document.addEventListener("visibilitychange", reloadIfNewDay);
+    window.addEventListener("pageshow", function (e) { if (e.persisted) reloadIfNewDay(); });
     var inputs = Array.prototype.slice.call(form.querySelectorAll(".qty input"));
     var dateInput = document.getElementById("delivery_date");
     var note = document.getElementById("note");
@@ -119,7 +131,14 @@
         if (e.key !== "Enter") return;
         e.preventDefault();
         var vis = visibleInputs(), n = vis[vis.indexOf(inp) + 1];
-        if (n) n.focus(); else inp.blur();
+        if (n) { n.focus(); return; }
+        inp.blur();
+        // Aramayla tek ürün bulunmuştu: aramayı temizle ki liste geri gelsin, girilen ürün görünür kalsın.
+        var s = document.getElementById("urun-ara");
+        if (s && s.value) {
+          s.value = ""; s.dispatchEvent(new Event("input"));
+          inp.closest(".prow").scrollIntoView({ block: "center" });
+        }
       });
     });
     chips.forEach(function (c) { c.addEventListener("click", function () { dateInput.value = c.dataset.date; refreshChips(); clearDateError(); saveDraft(); }); });

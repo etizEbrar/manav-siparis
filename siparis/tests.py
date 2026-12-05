@@ -834,7 +834,7 @@ class ManavUXAgentTests(Base):
         small = counts()
         add_orders(20)
         self.assertEqual(small, counts())
-        self.assertLessEqual(counts()[2], 5)  # yoklama: oturum, kullanıcı, sıra, ürün sayıları, sayaçlar
+        self.assertLessEqual(counts()[2], 6)  # yoklama: oturum, kullanıcı, sıra, ürün sayıları, sayaçlar, aynı gün
         rows = self.c_admin.get(reverse("yonetim_satirlar")).content.decode()
         self.assertIn("· 3 ürün ·", rows)  # ürün sayısı ayrı sorguyla doğru hesaplanıyor
         delivered = self.c_admin.get(reverse("yonetim_satirlar") + "?liste=teslim&bos=1").content.decode()
@@ -865,7 +865,7 @@ class ManavUXAgentTests(Base):
         self.assertIn("Henüz teslim edilen sipariş yok", page)
         self.assertNotIn("Şu an bekleyen sipariş yok", page)
         page = self.c_admin.get(reverse("yonetim_panel") + "?durum=hazir").content.decode()
-        self.assertIn("Süzgece uyan sipariş yok", page)
+        self.assertIn("Filtreye uyan sipariş yok", page)
         self.assertNotIn("Şu an bekleyen sipariş yok", page)
         Order.objects.all().delete()
         self.assertContains(self.c_admin.get(reverse("yonetim_panel")), "Şu an bekleyen sipariş yok")
@@ -1492,3 +1492,89 @@ class LaunchPolishTests(Base):
             r = Client().get(reverse("giris"))
             self.assertContains(r, 'href="tel:05321112233"')
             self.assertContains(r, "Ali · 0532 111 22 33")
+
+
+class FinalPassTests(Base):
+    """Yayın öncesi kabul testinde bulunanlar."""
+
+    def _order(self, client, branch, name, qty, date=None):
+        self.submit(client, {self.item(branch, name): qty}, self.key(client), date=date)
+        return Order.objects.order_by("-id").first()
+
+    def test_same_day_second_order_is_flagged_for_manav(self):
+        a = self._order(self.c_fis, self.fis, "Patates", "4")
+        b = self._order(self.c_fis, self.fis, "Domates", "2")
+        self._order(self.c_sushi, self.sushi, "Patates", "1")
+        html = self.c_admin.get(reverse("yonetim_panel")).content.decode()
+        self.assertEqual(html.count("Aynı gün 2 sipariş"), 2)  # yalnızca Fişekhane'nin iki siparişi
+        r = self.c_admin.get(reverse("yonetim_siparis", args=[a.pk]))
+        self.assertContains(r, "teslimli 2 sipariş var")
+        self.assertContains(r, f'href="{reverse("yonetim_siparis", args=[b.pk])}')
+        # Biri teslim edilince uyarı kalkar
+        self.c_admin.post(reverse("yonetim_siparis_durum", args=[b.pk]), {"status": "teslim"})
+        self.assertNotContains(self.c_admin.get(reverse("yonetim_siparis", args=[a.pk])), "teslimli 2 sipariş var")
+
+    def test_delivered_list_shows_when_delivered(self):
+        o = self._order(self.c_fis, self.fis, "Patates", "4")
+        self.c_admin.post(reverse("yonetim_siparis_durum", args=[o.pk]), {"status": "teslim"})
+        html = self.c_admin.get(reverse("yonetim_panel") + "?liste=teslim").content.decode()
+        self.assertIn("Teslim edildi", html)
+        self.assertIn("sira-tamam", html)
+        self.assertIn("Filtrele", html)
+        self.assertNotIn(">Süz<", html)
+
+    def test_new_password_lifts_login_lock(self):
+        c = Client()
+        for _ in range(5):
+            c.post("/giris/", {"username": "fisekhane", "password": "yanlis-sifre"})
+        self.assertEqual(c.post("/giris/", {"username": "fisekhane", "password": PASSWORD}).status_code, 429)
+        self.c_admin.post(reverse("yonetim_sube", args=[self.fis.pk]), {"action": "password", "password": "Yeni-Sebze-2027"})
+        r = c.post("/giris/", {"username": "fisekhane", "password": "Yeni-Sebze-2027"})
+        self.assertEqual(r.status_code, 302)
+
+    def test_password_error_in_turkish(self):
+        r = self.c_admin.post(reverse("yonetim_sube", args=[self.fis.pk]), {"action": "password", "password": "fisekhane1"})
+        self.assertContains(r, "kullanıcı adına çok benziyor")
+
+    def test_closed_account_has_open_button_on_top(self):
+        self.c_admin.post(reverse("yonetim_sube", args=[self.fis.pk]), {"action": "deactivate"})
+        html = self.c_admin.get(reverse("yonetim_sube", args=[self.fis.pk])).content.decode()
+        self.assertEqual(html.count('value="activate"'), 1)
+        self.assertLess(html.index('value="activate"'), html.index("Şifreyi değiştir"))
+        self.c_admin.post(reverse("yonetim_sube", args=[self.fis.pk]), {"action": "activate"})
+        self.fis.user.refresh_from_db()
+        self.assertTrue(self.fis.user.is_active)
+
+    def test_readding_removed_product_reuses_it(self):
+        from .catalog import remove_standard
+        from .models import Product
+        p = Product.objects.get(name="Patates")
+        remove_standard(p)
+        self.assertEqual(add_standard([("patates", None)]), 1)
+        p.refresh_from_db()
+        self.assertTrue(p.in_standard_list)
+        self.assertEqual(Product.objects.filter(name__iexact="patates").count(), 1)
+        self.assertTrue(self.item(self.fis, "Patates").is_active)
+
+    def test_purchasing_merges_same_customer_parts(self):
+        self._order(self.c_fis, self.fis, "Patates", "4")
+        self._order(self.c_fis, self.fis, "Patates", "1,5")
+        row = next(r for r in purchasing_rows(self.tomorrow) if r.product.name == "Patates")
+        self.assertEqual(row.parts, [("Fişekhane", Decimal("5.5"), "kg")])
+        self.assertEqual(row.total, Decimal("5.5"))
+
+    def test_very_large_kg_is_flagged_on_slip_excel_and_purchasing(self):
+        o = self._order(self.c_fis, self.fis, "Patates", "500")
+        self.assertContains(self.c_admin.get(reverse("yonetim_siparis", args=[o.pk])), "(!) teyit et")
+        ws = load_workbook(BytesIO(self.c_admin.get(reverse("yonetim_siparis_excel", args=[o.pk])).content)).active
+        self.assertTrue(any("(!) teyit et" in str(c.value or "") for row in ws.iter_rows() for c in row))
+        r = self.c_admin.get(reverse("yonetim_satin_alma") + f"?tarih={self.tomorrow.isoformat()}")
+        self.assertContains(r, "(!) teyit edin")
+        self.assertContains(r, "A4")
+
+    def test_order_form_knows_today_and_favicon_works(self):
+        html = self.c_fis.get(reverse("siparis_yeni")).content.decode()
+        self.assertIn(f'data-bugun="{timezone.localdate().isoformat()}"', html)
+        r = Client().get("/favicon.ico")
+        self.assertEqual(r.status_code, 302)
+        self.assertIn("ikon-192.png", r["Location"])

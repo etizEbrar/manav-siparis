@@ -19,7 +19,7 @@ from django.views.decorators.http import require_POST
 
 from . import excel
 from .access import staff_required
-from .musteri import check_customer, clean_name, create_customer, name_taken
+from .musteri import PASSWORD_ERRORS, check_customer, clean_name, create_customer, name_taken
 from .catalog import (
     add_item, add_standard, give_standard_list, map_item_to_product, parse_lines,
     remove_standard, standard_products, update_standard_many,
@@ -75,6 +75,15 @@ def _queue(f):
     )
     for o in orders:
         o.line_count = counts.get(o.pk, 0)
+    # Aynı restoranın aynı teslim günü için birden çok bekleyen siparişi varsa işaretle: ek sipariş
+    # ayrı satırda görünür, manav ilkini gönderip ikincisini unutmasın.
+    multi = {
+        (r["branch_id"], r["delivery_date"]): r["n"]
+        for r in Order.objects.exclude(status=Order.Status.TESLIM)
+        .values("branch_id", "delivery_date").annotate(n=Count("id")).filter(n__gt=1)
+    }
+    for o in orders:
+        o.ayni_gun = 1 if o.status == Order.Status.TESLIM else multi.get((o.branch_id, o.delivery_date), 1)
     return orders
 
 
@@ -104,6 +113,13 @@ def _dashboard_ctx(request, selected=None, rows_only=False):
         return ctx
     if selected is None and selected_id is not None:
         selected = Order.objects.prefetch_related("lines").filter(pk=selected_id).first()
+    kardesler = []
+    if selected is not None and selected.status != Order.Status.TESLIM:
+        kardesler = list(
+            Order.objects.filter(branch_id=selected.branch_id, delivery_date=selected.delivery_date)
+            .exclude(status=Order.Status.TESLIM).exclude(pk=selected.pk).order_by("created_at")
+        )
+    ctx["kardesler"] = kardesler
     today = today_istanbul()
     ctx.update({
         "selected": selected,
@@ -214,7 +230,7 @@ def _password_errors(password, password2, user):
         try:
             validate_password(password, user)
         except ValidationError as e:
-            errors.extend(e.messages)
+            errors.extend(PASSWORD_ERRORS.get(err.code, m) for err, m in zip(e.error_list, e.messages))
     return errors
 
 
@@ -270,7 +286,8 @@ def _decide_signup(request):
         give_standard_list(branch)
         branch.user.is_active = True
         branch.user.save(update_fields=["is_active"])
-        messages.success(request, f"“{branch.name}” onaylandı. Kullanıcı adı: {branch.user.username}. Artık sipariş verebilir.")
+        messages.success(request, f"“{branch.name}” onaylandı; artık sipariş verebilir. Restorana haber verin "
+                                  f"(kullanıcı adı: {branch.user.username}, şifresi kayıtta kendi belirlediği).")
     else:
         name, user = branch.name, branch.user
         branch.delete()  # onaylanmamış kaydın siparişi olamaz

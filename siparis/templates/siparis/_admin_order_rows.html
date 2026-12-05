@@ -1,14 +1,19 @@
 {% load manav %}{% for o in orders %}
 <li data-id="{{ o.pk }}" data-yeni-toplam="{{ new_count }}" data-bekleyen="{{ waiting_count }}" class="{% if o.pk == selected_id %}is-selected{% endif %}{% if o.status == 'yeni' %} is-yeni{% endif %}">
   <a href="{% url 'yonetim_siparis' o.pk %}{% if filter_qs %}?{{ filter_qs }}{% endif %}" {% if o.pk == selected_id %}aria-current="true"{% endif %}>
-    <span class="sira" aria-hidden="true">{{ forloop.counter }}</span>
+    {% if filters.liste == "teslim" %}<span class="sira sira-tamam" aria-hidden="true">✓</span>{% else %}<span class="sira" aria-hidden="true">{{ forloop.counter }}</span>{% endif %}
     <span class="kim">
       <strong>{{ o.branch_name }}</strong>
+      {% if o.ayni_gun > 1 %}<span class="pill pill-uyari">Aynı gün {{ o.ayni_gun }} sipariş</span>{% endif %}
+      {% if filters.liste == "teslim" %}
+      <small><b>Teslim edildi {{ o.status_changed_at|date:"j M H:i" }}</b> · teslim günü {{ o.delivery_date|date:"j M D" }} · {{ o.line_count }} ürün · No {{ o.number }}</small>
+      {% else %}
       <small><b>Teslim: {{ o.delivery_date|gun_farki }}, {{ o.delivery_date|date:"j M D" }}</b> · geldi {{ o.created_at|date:"j M H:i" }} · {{ o.line_count }} ürün · No {{ o.number }}</small>
+      {% endif %}
     </span>
-    <span class="status status-{{ o.status }}">{{ o.get_status_display }}</span>
+    {% if filters.liste != "teslim" %}<span class="status status-{{ o.status }}">{{ o.get_status_display }}</span>{% endif %}
   </a>
 </li>
 {% empty %}
-<li class="bos" data-yeni-toplam="{{ new_count }}" data-bekleyen="{{ waiting_count }}">{% if filters_on %}Süzgece uyan sipariş yok. Tümünü görmek için “Süz” altındaki “Temizle”ye basın.{% elif filters.liste == "teslim" %}Teslim edilmiş sipariş yok.{% else %}Bekleyen sipariş yok. Yeni siparişler burada kendiliğinden görünür.{% endif %}</li>
+<li class="bos" data-yeni-toplam="{{ new_count }}" data-bekleyen="{{ waiting_count }}">{% if filters_on %}Filtreye uyan sipariş yok. Tümünü görmek için “Filtrele” altındaki “Temizle”ye basın.{% elif filters.liste == "teslim" %}Teslim edilmiş sipariş yok.{% else %}Bekleyen sipariş yok. Yeni siparişler burada kendiliğinden görünür.{% endif %}</li>
 {% endfor %}

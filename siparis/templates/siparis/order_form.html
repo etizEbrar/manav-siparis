@@ -4,7 +4,7 @@
 {% block bodyclass %}page-order{% endblock %}
 {% block content %}
 <form id="order-form" class="order-form" method="post" action="{% url 'siparis_yeni' %}" novalidate
-      data-branch="{{ branch.pk }}" data-restore="{% if restore_draft %}1{% else %}0{% endif %}"{% if repeat %} data-repeat="1"{% endif %}>
+      data-branch="{{ branch.pk }}" data-bugun="{{ today|date:'Y-m-d' }}" data-restore="{% if restore_draft %}1{% else %}0{% endif %}"{% if repeat %} data-repeat="1"{% endif %}>
   {% csrf_token %}
   <input type="hidden" name="idempotency_key" value="{{ key }}" id="idem-key">
   <input type="hidden" name="step" value="review">

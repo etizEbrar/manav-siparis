@@ -60,3 +60,13 @@ MUSTERI_DURUM = {"yeni": "Alındı"}
 def musteri_durum(order):
     """Restoranın gördüğü durum adı: manav için "Yeni" olan sipariş restorana "Alındı" görünür."""
     return MUSTERI_DURUM.get(order.status, order.get_status_display())
+
+
+@register.filter
+def cok_yuksek(quantity, unit):
+    """Gram yerine kg yazılmış olabilecek miktar (ör. 500 kg muz): manav teyit etsin."""
+    from siparis.services import BIG_KG
+    try:
+        return unit == "kg" and quantity >= BIG_KG
+    except TypeError:
+        return False

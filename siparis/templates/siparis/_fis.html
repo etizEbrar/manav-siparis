@@ -3,11 +3,11 @@
   <table class="fis-tablo">
     <thead>
       <tr><th colspan="2" class="fis-ad">{{ order.branch_name|buyuk }}</th><th class="fis-isaret"></th></tr>
-      <tr><td colspan="2" class="fis-bilgi">Teslim: <strong>{{ order.delivery_date|date:"j F Y l" }}</strong> · No {{ order.number }}</td><td class="fis-isaret"></td></tr>
+      <tr><td colspan="2" class="fis-bilgi">Teslim: <strong>{{ order.delivery_date|gun_farki }}, {{ order.delivery_date|date:"j F l" }}</strong><br>No {{ order.number }}</td><td class="fis-isaret"></td></tr>
     </thead>
     <tbody>
     {% for line in order.lines.all %}
-      <tr><td class="fis-urun">{{ line.product_name }}</td><td class="fis-miktar">{{ line.quantity|miktar }} {{ line.unit_label }}</td><td class="fis-isaret"></td></tr>
+      <tr><td class="fis-urun">{{ line.product_name }}</td><td class="fis-miktar">{{ line.quantity|miktar }} {{ line.unit_label }}{% if line.quantity|cok_yuksek:line.unit %}<br><span class="fis-teyit">(!) teyit et</span>{% endif %}</td><td class="fis-isaret"></td></tr>
     {% endfor %}
     {% if order.note %}<tr><td colspan="3" class="fis-not">Not: {{ order.note|linebreaksbr }}</td></tr>{% endif %}
       <tr class="fis-bos"><td></td><td></td><td></td></tr>

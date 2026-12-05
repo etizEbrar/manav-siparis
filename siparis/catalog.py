@@ -139,13 +139,26 @@ def parse_lines(text):
 def add_standard(entries, default_unit="kg"):
     """Ortak listenin sonuna ürün ekler (zaten varsa atlar). Eklenen sayısını döndürür."""
     existing = {normalize_name(p.name): p for p in standard_products()}
+    # Daha önce listeden çıkarılmış aynı adlı ürün: yeni ürün açmak yerine o geri getirilir. Böylece
+    # satın alma listesinde iki ayrı "Patates" olmaz, "son siparişi tekrarla" da ürünü tanır.
+    removed = {
+        normalize_name(p.name): p
+        for p in Product.objects.filter(in_standard_list=False, merged_into__isnull=True).order_by("id")
+    }
     pos = (Product.objects.filter(in_standard_list=True).aggregate(m=Max("position"))["m"] or 0)
     added = []
     for name, unit in entries:
         if normalize_name(name) in existing:
             continue
         pos += 1
-        p = Product.objects.create(name=name, unit=unit or default_unit, position=pos, in_standard_list=True)
+        p = removed.get(normalize_name(name))
+        if p is not None:
+            p.name, p.position, p.in_standard_list = name, pos, True
+            if unit:
+                p.unit = unit
+            p.save(update_fields=["name", "position", "in_standard_list", "unit"])
+        else:
+            p = Product.objects.create(name=name, unit=unit or default_unit, position=pos, in_standard_list=True)
         existing[normalize_name(name)] = p
         added.append(p)
     _push(added, activate=True)

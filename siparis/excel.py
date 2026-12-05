@@ -12,6 +12,7 @@ from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Alignment, Border, Font, Side
 from openpyxl.worksheet.page import PageMargins
 
+from .services import BIG_KG
 from .units import format_quantity, tr_upper, unit_label
 
 THIN = Side(style="thin", color="000000")
@@ -143,20 +144,22 @@ def _slip_block(ws, order, r: int) -> int:
     boxed(r, max(24, 19 * _line_count(title.value, 24) + 5))
     r += 1
     info = _cell(ws, r, 1, f"Teslim: {date_format(order.delivery_date, 'j F Y l')} · No {order.number}")
-    info.font = Font(name=SLIP_FONT, size=9)
+    info.font = Font(name=SLIP_FONT, size=11, bold=True)
     ws.merge_cells(start_row=r, start_column=1, end_row=r, end_column=2)
     boxed(r)
     r += 1
     for line in order.lines.all():
         qty, _ = _num(line.quantity)
-        name = _cell(ws, r, 1, line.product_name)
+        # Çok yüksek kg (ör. gram yerine "500" yazılmış) fişte göze çarpsın: hazırlayan teyit etsin.
+        big = line.unit == "kg" and line.quantity >= BIG_KG
+        name = _cell(ws, r, 1, f"{line.product_name} (!) teyit et" if big else line.product_name)
         q = _cell(ws, r, 2, qty)
         q.number_format = _qty_format(line.quantity, line.unit)
         name.font = Font(name=SLIP_FONT, size=12)
         q.font = Font(name=SLIP_FONT, size=12, bold=True)
         q.alignment = Alignment(horizontal="right", vertical="center")
         name.alignment = Alignment(wrap_text=True, vertical="center")
-        boxed(r, max(20, 16 * _line_count(line.product_name, _per_line(line.product_name, 20, 17)) + 4))
+        boxed(r, max(20, 16 * _line_count(name.value, _per_line(name.value, 20, 17)) + 4))
         r += 1
     if order.note:
         n = _cell(ws, r, 1, f"Not: {order.note}")

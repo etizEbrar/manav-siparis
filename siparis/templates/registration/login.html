@@ -5,7 +5,7 @@
 <section class="card login">
   <h1>Giriş yap</h1>
   <p class="muted">Kullanıcı adınız ve şifrenizle giriş yapın.</p>
-  {% if locked %}<div class="alert alert-error" role="alert"><p>Çok fazla hatalı deneme yapıldı. Lütfen 15 dakika sonra tekrar deneyin ya da manavınızı arayın.</p></div>
+  {% if locked %}<div class="alert alert-error" role="alert"><p>Çok fazla hatalı deneme yapıldı. 15 dakika sonra tekrar deneyin. Şifrenizi hatırlamıyorsanız manavınız size hemen yeni bir şifre verebilir; yeni şifreyle beklemeden girersiniz.</p></div>
   {% elif notice %}<div class="alert alert-info" role="status"><p>{{ notice }}</p></div>
   {% elif form.non_field_errors %}<div class="alert alert-error" role="alert">{% for e in form.non_field_errors %}<p>{{ e }}</p>{% endfor %}</div>{% endif %}
   <form method="post" novalidate>

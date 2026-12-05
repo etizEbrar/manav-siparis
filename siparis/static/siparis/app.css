@@ -528,3 +528,37 @@ details.card > summary, .suz > summary { min-height: 44px; }
   body:not(.yonetici) .brand { flex: 1 1 0%; }
   body:not(.yonetici) .cikis { align-self: flex-start; }
 }
+
+/* Açılır bölümler: açık mı kapalı mı ok işaretiyle görünsün (teknolojiye yabancı kullanıcı için) */
+details.card > summary, .suz > summary, .other-date > summary { list-style: none; }
+details.card > summary::-webkit-details-marker, .suz > summary::-webkit-details-marker, .other-date > summary::-webkit-details-marker { display: none; }
+details.card > summary::before, .suz > summary::before, .other-date > summary::before { content: "▸"; display: inline-block; width: 1em; color: var(--leaf); }
+details.card[open] > summary::before, .suz[open] > summary::before, .other-date[open] > summary::before { content: "▾"; }
+.summary-table td { overflow-wrap: anywhere; }
+@media (pointer: coarse) { .btn-sm { min-height: 44px; } }
+@media (max-width: 560px) {
+  body:not(.yonetici) .nav a { white-space: normal; text-align: center; line-height: 1.15; }
+}
+
+/* Aynı gün birden çok sipariş, teslim edilenler, yüksek miktar uyarıları */
+.pill-uyari { background: var(--warn-bg); color: var(--warn); margin-left: 4px; }
+.kuyruk-liste .sira-tamam { background: #e6f4ea; color: #1e7b34; }
+.fis-tablo .fis-bilgi { font-size: 11pt; font-weight: 700; }
+.fis-teyit { font-size: 9pt; font-weight: 700; }
+.slip-table.purchase .parts span.teyit { font-weight: 700; text-decoration: underline; }
+.yazici-notu { margin: 0; flex: 1 1 220px; }
+
+/* Satın alma listesi yanlışlıkla 80 mm fiş yazıcısından basılırsa: tablo yerine alt alta kartlar */
+@media print and (max-width: 100mm) {
+  @page { margin: 2mm; }
+  .slip-branch { font-size: 13pt; }
+  .slip-table.purchase, .slip-table.purchase tbody { display: block; width: 100%; }
+  .slip-table.purchase thead { display: none; }
+  .slip-table.purchase tbody tr { display: grid; grid-template-columns: 1fr auto auto; grid-template-areas: "ad miktar birim" "parca parca parca"; gap: 1mm 2mm; padding: 2mm 0; border-bottom: 1px solid #000; }
+  .slip-table.purchase td { display: block; border: 0; padding: 0; width: auto !important; }
+  .slip-table.purchase td.c-no, .slip-table.purchase td.c-check { display: none; }
+  .slip-table.purchase td.c-name { grid-area: ad; }
+  .slip-table.purchase td.c-qty { grid-area: miktar; }
+  .slip-table.purchase td.c-unit { grid-area: birim; }
+  .slip-table.purchase td.parts { grid-area: parca; }
+}

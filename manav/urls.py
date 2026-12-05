@@ -10,6 +10,7 @@ urlpatterns = [
     path("cikis/", auth_views.LogoutView.as_view(), name="cikis"),
     path("kayit/", views.kayit, name="kayit"),
     path("saglik/", views.saglik, name="saglik"),
+    path("favicon.ico", views.favicon),
     # Şube
     path("siparis/", yb.order_new, name="siparis_yeni"),
     path("siparis/tekrarla/", yb.order_repeat, name="siparis_tekrarla"),

@@ -21,7 +21,7 @@
   {% csrf_token %}<input type="hidden" name="action" value="save">
   <div class="table-wrap card">
   <table class="catalog kartli genis">
-    <thead><tr><th class="c-pos">Sıra</th><th>Müşterideki ad</th><th>Birim</th><th>Birim doğru</th><th>Ortak ürün (satın alma)</th><th>Kaldır</th></tr></thead>
+    <thead><tr><th class="c-pos">Sıra</th><th>Müşterideki ad</th><th>Birim</th><th>Birim doğru</th><th>Satın almada hangi ürünle toplansın</th><th>Kaldır</th></tr></thead>
     <tbody>
     {% for it in items %}
       <tr id="urun-{{ it.pk }}" class="{% if not it.unit_confirmed %}needs-review{% endif %}">
@@ -35,7 +35,7 @@
         <td class="td-birim" data-label="Birim"><select name="unit_{{ it.pk }}" aria-label="{{ it.display_name }} birimi" data-orig="{{ it.unit }}" class="unit-select">
           {% for v, l in unit_choices %}<option value="{{ v }}" {% if it.unit == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></td>
         <td class="center td-dogru" data-label="Birim doğru"><label class="check"><input type="checkbox" name="confirm_{{ it.pk }}" {% if it.unit_confirmed %}checked{% endif %}><span class="sr-only">{{ it.display_name }} birimi doğru</span></label></td>
-        <td class="td-ortak" data-label="Ortak ürün (satın alma)"><select name="product_{{ it.pk }}" class="product-select" aria-label="{{ it.display_name }} ortak ürünü">
+        <td class="td-ortak" data-label="Satın almada hangi ürünle toplansın"><select name="product_{{ it.pk }}" class="product-select" aria-label="{{ it.display_name }} ortak ürünü">
           {% for p, used in products %}<option value="{{ p.pk }}" {% if p.pk == it.product_id %}selected{% endif %}>{{ p.name }}{% if used %} — {{ used }}{% endif %}</option>{% endfor %}
         </select></td>
         <td class="center td-cikar" data-label="Kaldır"><label class="check"><input type="checkbox" name="remove_{{ it.pk }}"><span class="sr-only">{{ it.display_name }} listeden kaldır</span></label></td>

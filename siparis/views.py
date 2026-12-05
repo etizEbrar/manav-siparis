@@ -81,7 +81,15 @@ def _fail_key(request, username):
     if len(name) <= 150:  # Django da daha uzun adı sadeleştirmez; böyle bir adla giriş olmaz.
         name = unicodedata.normalize("NFKC", name)
     digest = hashlib.sha256(name.lower().encode("utf-8", "replace")).hexdigest()[:32]
-    return f"giris-hata:{client_ip(request)}:{digest}"
+    # Hesabın şu anki şifresinin parmak izi: manav restorana yeni şifre verince anahtar değişir ve
+    # kilit hemen kalkar (restoran 15 dakika beklemek zorunda kalmaz). Şifrenin kendisi değil,
+    # veritabanındaki özetin özeti kullanılır.
+    stamp = ""
+    if name and "\x00" not in name and len(name) <= 150:
+        pw = get_user_model().objects.filter(username=name).values_list("password", flat=True).first()
+        if pw:
+            stamp = hashlib.sha256(pw.encode()).hexdigest()[:10]
+    return f"giris-hata:{client_ip(request)}:{digest}:{stamp}"
 
 
 class GirisView(LoginView):
@@ -165,6 +173,12 @@ def kayit(request):
                 _count_attempt(ip_key, 60 * 60)
                 return render(request, "registration/kayit_tamam.html", {"username": data["username"], "name": data["name"]})
     return render(request, "registration/kayit.html", {"form": form, "errors": errors}, status=400 if errors else 200)
+
+
+def favicon(request):
+    """Tarayıcıların kendiliğinden istediği /favicon.ico: 404 yerine uygulama simgesi."""
+    from django.templatetags.static import static
+    return redirect(static("siparis/ikon-192.png"))
 
 
 def saglik(request):
