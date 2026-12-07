@@ -554,11 +554,38 @@ details.card[open] > summary::before, .suz[open] > summary::before, .other-date[
   .slip-branch { font-size: 13pt; }
   .slip-table.purchase, .slip-table.purchase tbody { display: block; width: 100%; }
   .slip-table.purchase thead { display: none; }
-  .slip-table.purchase tbody tr { display: grid; grid-template-columns: 1fr auto auto; grid-template-areas: "ad miktar birim" "parca parca parca"; gap: 1mm 2mm; padding: 2mm 0; border-bottom: 1px solid #000; }
+  .slip-table.purchase tbody tr { display: grid; grid-template-columns: auto 1fr auto auto; grid-template-areas: "tik ad miktar birim" "tik parca parca parca"; gap: 1mm 2mm; padding: 2mm 0; border-bottom: 1px solid #000; }
   .slip-table.purchase td { display: block; border: 0; padding: 0; width: auto !important; }
-  .slip-table.purchase td.c-no, .slip-table.purchase td.c-check { display: none; }
+  .slip-table.purchase td.c-no { display: none; }
+  .slip-table.purchase td.c-check { grid-area: tik; align-self: center; }
   .slip-table.purchase td.c-name { grid-area: ad; }
   .slip-table.purchase td.c-qty { grid-area: miktar; }
   .slip-table.purchase td.c-unit { grid-area: birim; }
   .slip-table.purchase td.parts { grid-area: parca; }
+}
+
+/* Hal listesi: halde telefondan alınan ürünü işaretleme */
+.gun-sec { align-items: end; }
+.gun-sec .btn small { font-weight: 500; opacity: .85; margin-left: 4px; }
+.hal-kisayol { margin: 10px 0 0; }
+.hal-aciklama { margin: 6px 0 0; }
+.hal-durum { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; background: var(--leaf-soft); border-radius: 12px; padding: 8px 12px; margin: 10px 0; }
+.hal-durum p { margin: 0; }
+.hal-tik { display: none; }
+@media screen {
+  .slip-table.purchase tr[data-hal] { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .slip-table.purchase .box { display: none; }
+  .slip-table.purchase .hal-tik { display: inline-grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; border: 2px solid #8a8a8a; background: #fff; color: #fff; font-size: 1.4rem; font-weight: 800; padding: 0; cursor: pointer; }
+  .slip-table.purchase tr.alindi .hal-tik { background: #2f6a3c; border-color: #2f6a3c; }
+  .slip-table.purchase tr.alindi .hal-tik::before { content: "✓"; }
+  .slip-table.purchase tr.alindi td { background: #eef6ef; }
+  .slip-table.purchase tr.alindi .c-name, .slip-table.purchase tr.alindi .c-qty, .slip-table.purchase tr.alindi .c-unit { text-decoration: line-through; color: #5d6b60; }
+  .slip-table.purchase tr.alindi .parts { opacity: .6; }
+  .slip-table.purchase td.c-check { text-align: center; }
+}
+@media print { .slip-table.purchase tr.alindi .box::after { content: "✓"; display: block; text-align: center; line-height: 18px; font-weight: 800; } }
+@media screen and (max-width: 640px) {
+  .slip-table.purchase tbody tr { grid-template-columns: auto 1fr auto auto; grid-template-areas: "tik ad miktar birim" "tik parca parca parca"; column-gap: 10px; }
+  .slip-table.purchase td.c-check { display: block; grid-area: tik; align-self: center; }
+  .slip-table.purchase tr.alindi { background: #eef6ef; }
 }

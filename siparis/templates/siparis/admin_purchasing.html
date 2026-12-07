@@ -1,45 +1,88 @@
 {% extends "siparis/base.html" %}
 {% load manav %}
-{% block title %}Satın alma listesi · {{ date|date:"j F Y" }}{% endblock %}
+{% block title %}Toplam siparişler · {{ date|date:"j F Y" }}{% endblock %}
 {% block bodyclass %}page-slip{% endblock %}
 {% block mainclass %}wrap wide{% endblock %}
 {% block content %}
 <div class="slip-toolbar no-print">
-  <form method="get" class="inline-form">
-    <label class="field compact"><span>Teslim tarihi</span><input type="date" name="tarih" value="{{ date|date:'Y-m-d' }}" onchange="this.form.submit()"></label>
-    <a class="btn btn-ghost btn-sm" href="?tarih={{ today|date:'Y-m-d' }}">Bugün</a>
-    <a class="btn btn-ghost btn-sm" href="?tarih={{ tomorrow|date:'Y-m-d' }}">Yarın</a>
+  <form method="get" class="inline-form gun-sec">
+    <a class="btn btn-sm{% if date == today %} btn-primary{% else %} btn-ghost{% endif %}" href="?tarih={{ today|date:'Y-m-d' }}"{% if date == today %} aria-current="page"{% endif %}>Bugün <small>({{ today_count }} sipariş)</small></a>
+    <a class="btn btn-sm{% if date == tomorrow %} btn-primary{% else %} btn-ghost{% endif %}" href="?tarih={{ tomorrow|date:'Y-m-d' }}"{% if date == tomorrow %} aria-current="page"{% endif %}>Yarın <small>({{ tomorrow_count }} sipariş)</small></a>
+    <label class="field compact"><span>Başka gün</span><input type="date" name="tarih" value="{{ date|date:'Y-m-d' }}" onchange="this.form.submit()"></label>
     <noscript><button class="btn btn-sm" type="submit">Göster</button></noscript>
   </form>
-  <p class="muted small no-print yazici-notu">Bu listeyi normal (A4) yazıcıdan basın; fiş yazıcısı dar kalır.</p>
   <div class="toolbar-actions">
     <button type="button" class="btn btn-primary" onclick="window.print()" title="A4 yazıcıdan basın">Listeyi yazdır</button>
     <a class="btn" href="{% url 'yonetim_satin_alma_excel' %}?tarih={{ date|date:'Y-m-d' }}">Excel’e indir</a>
     {% if orders %}<a class="btn" href="{% url 'yonetim_fisler_excel' %}?tarih={{ date|date:'Y-m-d' }}">Günün tüm fişleri (Excel)</a>{% endif %}
   </div>
+  <p class="muted small yazici-notu">Yazdırırken normal (A4) yazıcıyı seçin; fiş yazıcısı dar kalır.</p>
 </div>
 
-<article class="slip">
+<article class="slip" id="hal-listesi" data-gun="{{ date|date:'Y-m-d' }}">
   <header class="slip-head">
-    <h1 class="slip-branch">GÜNLÜK SATIN ALMA LİSTESİ</h1>
+    <h1 class="slip-branch">TOPLAM SİPARİŞLER</h1>
     <dl class="slip-meta">
-      <div class="slip-delivery"><dt>Teslim tarihi</dt><dd>{{ date|date:"j F Y, l" }}</dd></div>
+      <div class="slip-delivery"><dt>Teslim günü</dt><dd>{{ date|date:"j F Y, l" }}</dd></div>
       <div><dt>Sipariş</dt><dd>{{ orders|length }} sipariş · {% regroup orders by branch_name as by_branch %}{{ by_branch|length }} müşteri</dd></div>
     </dl>
+    <p class="muted small hal-aciklama">Bu güne teslim edilecek bütün siparişlerde hangi üründen toplam ne kadar var. Yeni sipariş gelirse sayfayı yenileyin.</p>
   </header>
   {% if rows %}
+  <div class="hal-durum no-print" id="hal-durum" hidden>
+    <p>Aldığınız ürünün üstüne dokunun, işaretlensin. <strong>Alınan: <span id="hal-alinan">0</span> / {{ rows|length }}</strong></p>
+    <button type="button" class="btn btn-sm btn-ghost" id="hal-sifirla" hidden>İşaretleri temizle</button>
+  </div>
   <table class="slip-table purchase">
     <thead><tr><th class="c-no">#</th><th>Ürün</th><th class="num">Toplam</th><th>Birim</th><th>Müşterilere göre</th><th class="c-check">Alındı</th></tr></thead>
     <tbody>
     {% for r in rows %}
-      <tr><td class="c-no">{{ forloop.counter }}</td><td class="c-name">{{ r.product.name }}</td><td class="num c-qty">{{ r.total|miktar }}</td><td class="c-unit">{{ r.unit }}</td>
-        <td class="parts" data-label="Müşterilere göre">{% for b, q, u in r.parts %}<span{% if q|cok_yuksek:u %} class="teyit"{% endif %}>{{ b }}: {{ q|miktar }} {{ u|birim }}{% if q|cok_yuksek:u %} (!) teyit edin{% endif %}</span>{% if not forloop.last %} · {% endif %}{% endfor %}</td><td class="c-check"><span class="box"></span></td></tr>
+      <tr data-hal="{{ r.product.pk }}-{{ r.unit_code }}-{{ r.total }}"><td class="c-no">{{ forloop.counter }}</td><td class="c-name">{{ r.product.name }}</td><td class="num c-qty">{{ r.total|miktar }}</td><td class="c-unit">{{ r.unit }}</td>
+        <td class="parts" data-label="Müşterilere göre">{% for b, q, u in r.parts %}<span{% if q|cok_yuksek:u %} class="teyit"{% endif %}>{{ b }}: {{ q|miktar }} {{ u|birim }}{% if q|cok_yuksek:u %} (!) teyit edin{% endif %}</span>{% if not forloop.last %} · {% endif %}{% endfor %}</td><td class="c-check"><span class="box"></span><button type="button" class="hal-tik" aria-pressed="false"><span class="sr-only">{{ r.product.name }} alındı</span></button></td></tr>
     {% endfor %}
     </tbody>
   </table>
-  <p class="small muted">Gram ve kilogram aynı ürün için kg olarak toplanır. Adet, bağ gibi sayı birimleri ayrı satırlarda kalır. Aynı ürünü sipariş eden tüm müşterilerin miktarı tek satırda toplanır.</p>
+  <p class="small muted">Gram ve kilogram aynı ürün için kg olarak toplanır. Adet, bağ gibi birimler ayrı satırda kalır. Aynı ürünü sipariş eden bütün müşterilerin miktarı tek satırda toplanır.</p>
   {% else %}
-  <p class="empty-row">Bu teslim tarihi için sipariş yok.</p>
+  <p class="empty-row">Bu teslim günü için sipariş yok.{% if date == today and tomorrow_count %} Yarın için {{ tomorrow_count }} sipariş var: <a href="?tarih={{ tomorrow|date:'Y-m-d' }}">yarının listesi</a>.{% elif date == tomorrow and today_count %} Bugün için {{ today_count }} sipariş var: <a href="?tarih={{ today|date:'Y-m-d' }}">bugünün listesi</a>.{% endif %}</p>
   {% endif %}
 </article>
 {% endblock %}
+{% block scripts %}<script>
+// Telefondan: alınan ürünün satırına dokununca işaretlenir; işaretler bu telefonda o gün için saklanır.
+// Satırın anahtarı toplamı da içerir: sonradan yeni sipariş gelip toplam değişirse işaret kalkar.
+(function () {
+  var list = document.getElementById("hal-listesi"), bar = document.getElementById("hal-durum");
+  if (!list || !bar) return;
+  var key = "hal-alindi-" + list.dataset.gun;
+  var rows = Array.prototype.slice.call(list.querySelectorAll("tr[data-hal]"));
+  var done = {};
+  try { (JSON.parse(localStorage.getItem(key) || "[]") || []).forEach(function (k) { done[k] = true; }); } catch (e) {}
+  function save() {
+    try {
+      var keys = rows.map(function (r) { return r.dataset.hal; }).filter(function (k) { return done[k]; });
+      if (keys.length) localStorage.setItem(key, JSON.stringify(keys)); else localStorage.removeItem(key);
+    } catch (e) {}
+  }
+  function paint() {
+    var n = 0;
+    rows.forEach(function (r) {
+      var on = !!done[r.dataset.hal]; if (on) n++;
+      r.classList.toggle("alindi", on);
+      r.querySelector(".hal-tik").setAttribute("aria-pressed", on ? "true" : "false");
+    });
+    document.getElementById("hal-alinan").textContent = n;
+    document.getElementById("hal-sifirla").hidden = !n;
+  }
+  list.addEventListener("click", function (e) {
+    var r = e.target.closest("tr[data-hal]");
+    if (!r || (window.getSelection && String(window.getSelection()))) return;
+    done[r.dataset.hal] = !done[r.dataset.hal]; save(); paint();
+  });
+  document.getElementById("hal-sifirla").addEventListener("click", function () {
+    if (!window.confirm("Bütün işaretler kaldırılsın mı?")) return;
+    done = {}; save(); paint();
+  });
+  bar.hidden = false; save(); paint();
+})();
+</script>{% endblock %}

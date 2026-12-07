@@ -189,7 +189,12 @@ def order_status(request, pk):
 
 def _purchasing_date(request):
     d = _parse_date(request.GET.get("tarih", ""))
-    return d or today_istanbul() + timedelta(days=1)
+    if d:
+        return d
+    # Mal sabah erken alınır: öğleden önce bugünün teslimatları açılır; öğleden sonra ise
+    # restoranlar yarın için sipariş verdiğinden yarının toplamı açılır.
+    today = today_istanbul()
+    return today if timezone.localtime().hour < 12 else today + timedelta(days=1)
 
 
 @staff_required
@@ -198,10 +203,18 @@ def purchasing(request):
     rows = purchasing_rows(d)
     orders = Order.objects.filter(delivery_date=d).order_by("branch_name", "id")
     today = today_istanbul()
+    tomorrow = today + timedelta(days=1)
+    counts = dict(
+        Order.objects.filter(delivery_date__in=[today, tomorrow]).order_by()
+        .values_list("delivery_date").annotate(n=Count("id"))
+    )
     return render(
         request,
         "siparis/admin_purchasing.html",
-        {"date": d, "rows": rows, "orders": orders, "today": today, "tomorrow": today + timedelta(days=1)},
+        {
+            "date": d, "rows": rows, "orders": orders, "today": today, "tomorrow": tomorrow,
+            "today_count": counts.get(today, 0), "tomorrow_count": counts.get(tomorrow, 0),
+        },
     )
 
 

@@ -207,7 +207,7 @@ def purchasing_xlsx(delivery_date, rows) -> HttpResponse:
     _page_setup(ws)
     for col, w in zip("ABCDE", [6, 30, 12, 10, 50]):
         ws.column_dimensions[col].width = w
-    ws["A1"] = "GÜNLÜK SATIN ALMA LİSTESİ"
+    ws["A1"] = "TOPLAM SİPARİŞLER"
     ws["A1"].font = Font(size=16, bold=True)
     ws.merge_cells("A1:E1")
     ws["A2"] = f"Teslim tarihi: {date_format(delivery_date, 'j F Y, l')}"
@@ -234,4 +234,4 @@ def purchasing_xlsx(delivery_date, rows) -> HttpResponse:
         cells[4].alignment = Alignment(wrap_text=True)
         for c in cells:
             c.border = BOX
-    return _response(wb, f"satin-alma-listesi-{delivery_date.isoformat()}.xlsx")
+    return _response(wb, f"toplam-siparisler-{delivery_date.isoformat()}.xlsx")

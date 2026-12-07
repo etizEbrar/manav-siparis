@@ -1578,3 +1578,49 @@ class FinalPassTests(Base):
         r = Client().get("/favicon.ico")
         self.assertEqual(r.status_code, 302)
         self.assertIn("ikon-192.png", r["Location"])
+
+
+class ToplamSiparislerTests(Base):
+    """Manav sabah mal almadan günün toplamını görsün: hangi üründen toplam ne kadar."""
+
+    def _at(self, hour):
+        from datetime import datetime
+        from unittest import mock
+        now = timezone.make_aware(datetime.combine(timezone.localdate(), datetime.min.time()).replace(hour=hour))
+        return mock.patch("siparis.views_admin.timezone.localtime", return_value=now)
+
+    def test_morning_shows_today_afternoon_shows_tomorrow(self):
+        today = timezone.localdate()
+        with self._at(9):
+            r = self.c_admin.get(reverse("yonetim_satin_alma"))
+        self.assertEqual(r.context["date"], today)
+        with self._at(15):
+            r = self.c_admin.get(reverse("yonetim_satin_alma"))
+        self.assertEqual(r.context["date"], today + timedelta(days=1))
+
+    def test_totals_per_product_with_day_counts_and_tick_rows(self):
+        self.submit(self.c_fis, {self.item(self.fis, "Patates"): "4", self.item(self.fis, "Domates"): "2,5"}, self.key(self.c_fis))
+        self.submit(self.c_sushi, {self.item(self.sushi, "Patates"): "3"}, self.key(self.c_sushi))
+        html = self.c_admin.get(reverse("yonetim_satin_alma") + f"?tarih={self.tomorrow.isoformat()}").content.decode()
+        self.assertIn("TOPLAM SİPARİŞLER", html)
+        self.assertNotIn("Hal", html)
+        self.assertIn("Yarın <small>(2 sipariş)</small>", html)
+        self.assertIn("Bugün <small>(0 sipariş)</small>", html)
+        self.assertRegex(html, r'<td class="c-name">Patates</td><td class="num c-qty">7</td><td class="c-unit">kg</td>')
+        self.assertRegex(html, r'<td class="c-name">Domates</td><td class="num c-qty">2,5</td>')
+        self.assertEqual(html.count('class="hal-tik"'), 2)
+        self.assertIn("Alınan:", html)
+
+    def test_empty_day_points_to_the_day_with_orders(self):
+        self.submit(self.c_fis, {self.item(self.fis, "Patates"): "4"}, self.key(self.c_fis))
+        today = timezone.localdate()
+        r = self.c_admin.get(reverse("yonetim_satin_alma") + f"?tarih={today.isoformat()}")
+        self.assertContains(r, "Yarın için 1 sipariş var")
+
+    def test_easy_to_find_from_menu_and_orders_page(self):
+        html = self.c_admin.get(reverse("yonetim_panel")).content.decode()
+        self.assertIn(">Toplam siparişler</a>", html)
+        self.assertIn("Toplam siparişler: hangi üründen ne kadar", html)
+        r = self.c_admin.get(reverse("yonetim_satin_alma_excel") + f"?tarih={self.tomorrow.isoformat()}")
+        self.assertIn("toplam-siparisler-", r["Content-Disposition"])
+        self.assertEqual(load_workbook(BytesIO(r.content)).active["A1"].value, "TOPLAM SİPARİŞLER")

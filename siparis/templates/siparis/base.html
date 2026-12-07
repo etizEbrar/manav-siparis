@@ -24,7 +24,7 @@
     <nav class="nav" aria-label="Ana menü">
       {% if is_greengrocer %}
         <a href="{% url 'yonetim_panel' %}" {% if request.resolver_match.url_name == 'yonetim_panel' %}aria-current="page"{% endif %}>Siparişler</a>
-        <a href="{% url 'yonetim_satin_alma' %}" {% if request.resolver_match.url_name == 'yonetim_satin_alma' %}aria-current="page"{% endif %}>Satın alma</a>
+        <a href="{% url 'yonetim_satin_alma' %}" {% if request.resolver_match.url_name == 'yonetim_satin_alma' %}aria-current="page"{% endif %}>Toplam siparişler</a>
         <a href="{% url 'yonetim_subeler' %}" {% if 'sube' in request.resolver_match.url_name or 'katalog' in request.resolver_match.url_name %}aria-current="page"{% endif %}>Müşteriler</a>
         <a href="{% url 'yonetim_urunler' %}" {% if request.resolver_match.url_name == 'yonetim_urunler' %}aria-current="page"{% endif %}>Ürün listesi</a>
       {% elif current_branch %}

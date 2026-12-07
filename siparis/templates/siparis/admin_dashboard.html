@@ -12,6 +12,7 @@
       <a href="{% url 'yonetim_panel' %}{% if filter_qs %}?{{ filter_qs }}{% endif %}" {% if filters.liste != "teslim" %}aria-current="page"{% endif %}>Bekleyenler (<span id="bekleyen-sayi">{{ waiting_count }}</span>)</a>
       <a href="{% url 'yonetim_panel' %}?liste=teslim{% if filter_qs %}&amp;{{ filter_qs }}{% endif %}" {% if filters.liste == "teslim" %}aria-current="page"{% endif %}>Teslim edilenler</a>
     </nav>
+    <p class="hal-kisayol"><a class="btn btn-sm" href="{% url 'yonetim_satin_alma' %}">Toplam siparişler: hangi üründen ne kadar →</a></p>
   </div>
   <div class="ust-sag">
     {% if pending_signups %}<a class="alert alert-warn inline-alert" href="{% url 'yonetim_subeler' %}#onay-bekleyen">{{ pending_signups }} yeni restoran kaydı onay bekliyor</a>{% endif %}
