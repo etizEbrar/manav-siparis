@@ -542,7 +542,7 @@ class SecurityTests(Base):
 
 
 class PrintLayoutTests(Base):
-    def test_slip_prints_at_80mm_and_sizes_page_to_content(self):
+    def test_slip_prints_from_top_without_browser_headers(self):
         from pathlib import Path
         self.submit(self.c_fis, {self.item(self.fis, "Patates"): "4"}, self.key(self.c_fis))
         html = self.c_admin.get(reverse("yonetim_siparis", args=[Order.objects.get().pk])).content.decode()
@@ -552,7 +552,10 @@ class PrintLayoutTests(Base):
         static = Path(__file__).resolve().parent / "static" / "siparis"
         js = (static / "fis.js").read_text()
         self.assertIn('addEventListener("beforeprint"', js)
-        self.assertIn('"@page { size: 80mm "', js)
+        # Kenar boşluğu 0: tarayıcı tarih/adres/"1/1" basamaz. Sabit sayfa boyu yok: sürücü özel boyu
+        # tanımayınca fiş kâğıdın ortasına düşüp üstte ve altta uzun boşluk bırakıyordu.
+        self.assertIn('"@page { margin: 0; }"', js)
+        self.assertNotIn("size:", js)
         css = (static / "app.css").read_text()
         self.assertIn(".fis { width: 74mm;", css)
         self.assertIn("calc(100% - 1px)", css)  # sağ çizgi kâğıttan taşmasın

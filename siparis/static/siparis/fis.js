@@ -1,15 +1,15 @@
-/* Hazırlama fişini yazdırma: yalnızca fiş basılır, kâğıt 80 mm genişlikte ve fiş boyu kadar.
-   Fiş ekranda da kâğıttaki ölçülerle (74 mm yazılabilir alan) çizildiği için yüksekliği doğrudan
-   ölçülebilir; böylece yazıcı ayarı ne olursa olsun altta boş kâğıt çıkmaz. */
+/* Hazırlama fişini yazdırma: yalnızca fiş basılır, kâğıdın en üstünden başlar.
+   Kenar boşluğu 0 olunca tarayıcı üst/alt bilgiyi (tarih, adres, "1/1") basacak yer bulamaz.
+   Sayfa yüksekliği bilerek verilmez: fiş yazıcısı sürücüleri özel boyu tanımayınca tarayıcı küçük
+   sayfayı kendi kâğıdının ortasına yerleştiriyor, fişin üstünde ve altında metrelerce boşluk çıkıyordu.
+   Fişin bittiği yerde kâğıdı kesmek yazıcı sürücüsünün işidir (rulo kâğıt boyu + "belge sonunda kes"). */
 (function () {
   "use strict";
   function before() {
-    var fis = document.getElementById("hazirlama-fisi");
-    if (!fis) return;
-    var mm = fis.offsetHeight * 25.4 / 96;
+    if (!document.getElementById("hazirlama-fisi")) return;
     var st = document.getElementById("fis-sayfa") || document.createElement("style");
     st.id = "fis-sayfa";
-    st.textContent = "@page { size: 80mm " + Math.ceil(mm + 6 + 4) + "mm; margin: 3mm; }";
+    st.textContent = "@page { margin: 0; }";
     document.head.appendChild(st);
   }
   function after() {
