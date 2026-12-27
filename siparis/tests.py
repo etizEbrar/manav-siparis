@@ -1627,3 +1627,15 @@ class ToplamSiparislerTests(Base):
         r = self.c_admin.get(reverse("yonetim_satin_alma_excel") + f"?tarih={self.tomorrow.isoformat()}")
         self.assertIn("toplam-siparisler-", r["Content-Disposition"])
         self.assertEqual(load_workbook(BytesIO(r.content)).active["A1"].value, "TOPLAM SİPARİŞLER")
+
+
+class ProductListFileTests(TestCase):
+    def test_saved_product_list_loads_once(self):
+        from .models import Product
+        out = StringIO()
+        call_command("urun_listesi_yukle", stdout=out)
+        self.assertIn("61 ürün eklendi", out.getvalue())
+        self.assertEqual(Product.objects.get(name="Taze soğan").unit, "bag")
+        out = StringIO()
+        call_command("urun_listesi_yukle", stdout=out)
+        self.assertIn("0 ürün eklendi", out.getvalue())
